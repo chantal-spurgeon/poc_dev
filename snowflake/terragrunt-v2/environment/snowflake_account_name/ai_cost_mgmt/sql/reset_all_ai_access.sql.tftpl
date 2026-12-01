@@ -25,12 +25,18 @@ BEGIN
 
         WITH
 
-        -- Manually assign users a specific AI role — add entries here as needed
+        -- Users given a specific tier role whatever their other roles. Listed in
+        -- manual_assignments.json (gitignored), rendered here by Terragrunt.
         manual_assignments AS (
+%{ if length(manual_assignments) > 0 ~}
             SELECT column1 AS USER_NAME, column2 AS TIER_ROLE
             FROM VALUES
-                ('ZUCKMAND@CHOP.EDU',  'AI_DATA_SCIENCE'),
-                ('HARRAZM@CHOP.EDU', 'AI_DATA_SCIENCE')
+%{ for i, u in sort(keys(manual_assignments)) ~}
+                ('${upper(u)}', '${upper(manual_assignments[u])}')${i < length(manual_assignments) - 1 ? "," : ""}
+%{ endfor ~}
+%{ else ~}
+            SELECT NULL::VARCHAR AS USER_NAME, NULL::VARCHAR AS TIER_ROLE WHERE FALSE
+%{ endif ~}
         ),
 
         -- Get list of DnA roles
@@ -38,8 +44,8 @@ BEGIN
             SELECT NAME AS ROLE
             FROM SNOWFLAKE.ACCOUNT_USAGE.ROLES
             WHERE DELETED_ON IS NULL
-                AND NAME LIKE '%DNA%'
-                AND NAME NOT LIKE '%NON_DNA%'
+                AND NAME LIKE '${dna_role_pattern}'
+                AND NAME NOT LIKE '${dna_role_exclude}'
         ),
 
         -- Members of DnA roles who should have an AI role
@@ -48,7 +54,7 @@ BEGIN
             FROM SNOWFLAKE.ACCOUNT_USAGE.GRANTS_TO_USERS g
             JOIN dna_members d ON g.ROLE = d.ROLE
             WHERE g.DELETED_ON IS NULL
-                AND g.GRANTEE_NAME LIKE '%CHOP.EDU'
+                AND g.GRANTEE_NAME LIKE '%${user_domain}'
                 AND NOT STARTSWITH(g.GRANTEE_NAME, 'SVC_')
                 AND NOT STARTSWITH(g.GRANTEE_NAME, 'E_')
         ),
@@ -58,7 +64,7 @@ BEGIN
         members_with_an_ai_role AS (
             SELECT g.GRANTEE_NAME AS USER_NAME, g.ROLE AS TIER_ROLE
             FROM SNOWFLAKE.ACCOUNT_USAGE.GRANTS_TO_USERS g
-            WHERE g.ROLE IN ('AI_EXPLORER', 'AI_DATA_SCIENCE')
+            WHERE g.ROLE IN ('${quota_base_role}', '${quota_exception_role}')
                 AND g.DELETED_ON IS NULL
                 AND NOT EXISTS (
                     SELECT 1
@@ -72,8 +78,8 @@ BEGIN
         -- DNA_DATA_SCIENTISTS -> AI_DATA_SCIENCE, any other DNA role -> AI_EXPLORER
         members_without_an_ai_role AS (
             SELECT rm.USER_NAME,
-                   IFF(MAX(IFF(rm.DNA_ROLE = 'DNA_DATA_SCIENTISTS', 1, 0)) = 1,
-                       'AI_DATA_SCIENCE', 'AI_EXPLORER') AS TIER_ROLE
+                   IFF(MAX(IFF(rm.DNA_ROLE = '${data_science_source_role}', 1, 0)) = 1,
+                       '${quota_exception_role}', '${quota_base_role}') AS TIER_ROLE
             FROM role_members rm
             LEFT JOIN members_with_an_ai_role mw ON rm.USER_NAME = mw.USER_NAME
             WHERE mw.USER_NAME IS NULL

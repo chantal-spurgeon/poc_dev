@@ -167,7 +167,7 @@ BEGIN
     members AS (
         SELECT GRANTEE_NAME AS USER_NAME, ROLE AS TIER_ROLE
           FROM SNOWFLAKE.ACCOUNT_USAGE.GRANTS_TO_USERS
-         WHERE ROLE IN ('AI_EXPLORER', 'AI_DATA_SCIENCE')
+         WHERE ROLE IN ('${quota_base_role}', '${quota_exception_role}')
            AND DELETED_ON IS NULL
         UNION
         SELECT USER_NAME, TIER_ROLE FROM revoked

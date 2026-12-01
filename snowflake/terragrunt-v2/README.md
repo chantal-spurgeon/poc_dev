@@ -170,27 +170,27 @@ How it fits together:
 
 - The SQL is in `monitoring/sql/*.sql.tftpl`. `${monitor_schema}` in those files is replaced with `local.schema` (top of the unit), so the schema name is written once. Edit the `.sql.tftpl` files to change the logic; edit `terragrunt.hcl` to change names, schedules and columns.
 - To get the same monitoring in another account, copy the `monitoring` folder (with `sql/`) into that account's folder. Change `local.schema` if needed. The databases and rbac units need the same `ADMIN_DB.FINOPS` schema and `MONITOR_ADMIN` role there.
-- The unit signs in as `MONITOR_ADMIN` (see `unit_roles`), which is created in the rbac unit with only what these objects need: create rights on that schema, `EXECUTE TASK` and `EXECUTE MANAGED TASK`, and `IMPORTED PRIVILEGES` on `SNOWFLAKE`. Add the people who run the unit to `granted_users` there. That last privilege lets the role read all of ACCOUNT_USAGE, including query text, so grant `MONITOR_ADMIN` sparingly.
+- The unit signs in as `MONITOR_ADMIN` (see `unit_roles`), which is created in the rbac unit with only what these objects need: create rights on that schema, `EXECUTE TASK` and `EXECUTE MANAGED TASK`, `IMPORTED PRIVILEGES` on `SNOWFLAKE`, the `SNOWFLAKE.EVENTS_VIEWER` application role (event table view), and `MONITOR` and `OPERATE` on the pools in rbac's `monitored_compute_pools`. The Terraform user (`TF_VAR_snowflake_user`) is added to `granted_users` automatically (rbac's `unit_runners`), because the unit cannot sign in otherwise; add anyone else who runs the unit to `unit_runners`. That last privilege lets the role read all of ACCOUNT_USAGE, including query text, so grant `MONITOR_ADMIN` sparingly.
 - Order: databases, then rbac, then monitoring. `terragrunt run --all apply` follows the `dependencies` blocks.
 - Tasks are serverless unless `local.warehouse` names a warehouse.
 - Tables are never dropped by Terraform (`prevent_destroy`), because they hold history. If a plan wants to replace one, it stops. Change the table with `ALTER TABLE` in SQL instead.
 - Adding more monitors is the same pattern: a table entry, a `.sql.tftpl` file for the procedure or view, a task entry. A view that reads another view in the same list needs `after_other_views = true` so it is created after the others (one level of nesting).
 - Settings at the top of the unit: `event_view` (the event table view the rollup reads), `retention_days`, `snapshot_minutes` (keep equal to the capture schedules; it turns snapshot counts into hours), `idle_cpu_cores` (CPU below this counts as idle).
-- **`SUSPEND_POOL_IF_IDLE` is off by default** (`idle_suspend_pool = null`). Setting a pool name creates the task *stopped* (`started = false`). Once it is started it suspends that pool at :00 and :30 between 8 and 11 PM Eastern whenever no container CPU was busy and no job service ran in the last 30 minutes. If other people's notebooks share that pool, they lose their session. The role also needs OPERATE on the pool (not in rbac yet).
+- **`SUSPEND_POOL_IF_IDLE` is off by default** (`idle_suspend_pool = null`). Setting a pool name creates the task *stopped* (`started = false`). Once it is started it suspends that pool at :00 and :30 between 8 and 11 PM Eastern whenever no container CPU was busy and no job service ran in the last 30 minutes. If other people's notebooks share that pool, they lose their session. The role gets OPERATE on the pool from rbac: keep the pool in rbac's `monitored_compute_pools`.
 - Converted from `scripts/compute_pool_monitoring_sql_only.sql`, `compute_pool_monitoring_services_addon.sql`, `suspend_pool_if_idle.sql` `egress_by_role_task.sql` and `notebook_monitoring.sql` (the last one's `MONITOR_DB.OPS` became `${monitor_schema}`, and its fixed 90 days and 10 minutes became `retention_days` and `snapshot_minutes`). The `EXECUTE TASK` and `ALTER TASK ... RESUME` lines in the originals are replaced by `started = true`. The commented discovery queries, the warehouse-side query and the "how to read the scorecard" notes were left in the original files.
 
 Extra checks for the telemetry and services objects (none of the SQL has been run against an account):
 
-- `SELECT COUNT(*) FROM SNOWFLAKE.TELEMETRY.EVENTS_VIEW` as `MONITOR_ADMIN`. If it fails, the role is missing access to the event table (possibly the `SNOWFLAKE.EVENTS_VIEWER` application role; not confirmed here). Also confirm the account's active event table.
+- `SELECT COUNT(*) FROM SNOWFLAKE.TELEMETRY.EVENTS_VIEW` as `MONITOR_ADMIN`. rbac now grants the `SNOWFLAKE.EVENTS_VIEWER` application role for this; if the query still fails, that role name or the grant (made by the rbac unit as `SECURITYADMIN`) is the first thing to check. Also confirm the account's active event table.
 - The metric, attribute and event names in `rollup_pool_telemetry.sql.tftpl` come from the original script, which says to confirm them with its discovery queries first.
-- `SHOW SERVICES IN ACCOUNT` and `SHOW COMPUTE POOLS` only list what the role can see. `MONITOR_ADMIN` needs MONITOR on the pools and services (or to own them), or the snapshots will be empty.
+- `SHOW SERVICES IN ACCOUNT` and `SHOW COMPUTE POOLS` only list what the role can see. rbac grants `MONITOR` on the pools in `monitored_compute_pools`, so `POOL_STATE_LOG` fills for those. Services are not covered: Snowflake has no account-wide grant on services, so `SERVICE_STATE_LOG` and `NOTEBOOK_SERVICE_LOG` only show services `MONITOR_ADMIN` has a privilege on. Grant `MONITOR` on the services (or future grants per schema) where you need them.
 - The column `default` on `POOL_CHANGE_LOG.CHANGED_AT` uses a provider feature (`default { expression }`) I have not run; if the plan rejects it, remove `default_expression` and fill the column when you insert.
 
 Things to check on the first run:
 
 - **Provider version.** `versions.tf` is `~> 2.22.1`. The task, table, view and procedure arguments here follow the 2.21/2.22 documentation. If anything breaks, check the migration guide before changing the pin.
 - **Preview features.** `root.hcl` enables `snowflake_table_resource` and `snowflake_procedure_sql_resource`, following the name pattern of `snowflake_storage_integration_resource`. If `terragrunt init` or `plan` rejects a name, the error lists the valid ones. If tasks or views are also preview in your version, add them the same way.
-- **Compute pool visibility.** `SHOW COMPUTE POOLS` only returns pools the task's owner role can see. `MONITOR_ADMIN` has no grants on compute pools, so `POOL_STATE_LOG` may stay empty until you grant `MONITOR` on them (not handled by the rbac unit yet).
+- **Compute pool visibility.** `SHOW COMPUTE POOLS` only returns pools the task's owner role can see. rbac grants `MONITOR` and `OPERATE` on each pool in `monitored_compute_pools` (default `SYSTEM_COMPUTE_POOL_CPU`). Every pool listed there must exist or the rbac apply fails: check with `SHOW COMPUTE POOLS;` first, and empty the list on an account without one.
 - **Plan differences.** Column types are written as Snowflake reports them, and view statements contain commas and parentheses, which the provider warns can cause a recurring diff. Look at the first plan after apply: it should show no changes.
 - **Terragrunt functions.** The unit uses `templatefile()` and `get_terragrunt_dir()` inside `inputs`. Terragrunt supports Terraform's built-in functions, but this has not been run.
 - **Versions.** This code targets provider 2.22.1, Terraform 1.16.7 and Terragrunt 1.2.1, the latest stable releases on 2026-10-30 (Terraform 1.17 and Terragrunt 1.2.0 were still release candidates). Provider 2.22.0 turned on nine "experiments" by default, including `INHERITED_GRANTS` and `GRANTS_SAFE_DESTROY`, which can change how grants are read and removed. Read the provider's migration guide for 2.21 to 2.22 before the first apply, and look closely at the grant lines in the first plan.
@@ -240,11 +240,16 @@ How it fits together:
 - **Rollout to everyone.** The `"all_users"` reset *is* the rollout script. Run the preview query (the cursor query from `sql/reset_all_ai_access_all_users.sql.tftpl` as a plain `SELECT`) and review the list, set `reset_scope = "all_users"`, apply, then `CALL AI_COST_MGMT.PUBLIC.RESET_ALL_AI_ACCESS();` once by hand. After that, the monthly task keeps everyone covered, and new users get `AI_EXPLORER` at setup or, at the latest, on the 1st.
 - Order: databases, then rbac, then ai_cost_mgmt.
 
-Granted by hand (not in Terraform, on purpose). `AI_COST_ADMIN` gets only create rights and `IMPORTED PRIVILEGES` from rbac. Three more things are powerful enough that they should be deliberate:
+Roles from rbac. With `create_ai_cost_roles = true` (rbac, the default for a new or test account) the rbac unit creates `AI_EXPLORER` and `AI_DATA_SCIENCE` (each with `SNOWFLAKE.CORTEX_USER`, handed to `AI_COST_ADMIN` with `owner_role`) and `COCO_EXCEPTION_UI`. In prod, where these roles exist, set it to `false`, or import them first and then set `true`. A tier role only limits anything once `CORTEX_USER` is revoked from `PUBLIC`; that is an account decision and stays manual. After the ownership transfer the rbac unit can still grant and revoke the tier roles but cannot change their comments.
+
+Who the reset covers is set at the top of the unit, not in the SQL: `user_domain` (`""` = every user; prod `"CHOP.EDU"`), `dna_role_pattern`, `dna_role_exclude` and `data_science_source_role`. Manually assigned users are read from `ai_cost_mgmt/manual_assignments.json` (gitignored, so people's names stay out of the repo; copy `manual_assignments.json.example`). Create that file before applying in prod, or the reset will stop giving those users their manual role. The tier role names in every procedure come from `quota_base_role` and `quota_exception_role`.
+
+Granted by hand (not in Terraform, on purpose). `AI_COST_ADMIN` gets only create rights and `IMPORTED PRIVILEGES` from rbac (and ownership of the tier roles when rbac creates them). Three more things are powerful enough that they should be deliberate:
 
 ```sql
 -- 1. Enforcement and reset revoke and grant the tier roles. The procedures run as
---    CALLER, so the task owner (AI_COST_ADMIN) must own those roles.
+--    CALLER, so the task owner (AI_COST_ADMIN) must own those roles. Only needed
+--    when rbac does not create them (create_ai_cost_roles = false, e.g. prod).
 GRANT OWNERSHIP ON ROLE AI_EXPLORER     TO ROLE AI_COST_ADMIN COPY CURRENT GRANTS;
 GRANT OWNERSHIP ON ROLE AI_DATA_SCIENCE TO ROLE AI_COST_ADMIN COPY CURRENT GRANTS;
 
@@ -253,7 +258,8 @@ GRANT OWNERSHIP ON ROLE AI_DATA_SCIENCE TO ROLE AI_COST_ADMIN COPY CURRENT GRANT
 --    script, ACCOUNTADMIN or a role with enough privileges on the user objects.
 --    Decide this with your security team; it isn't granted here.
 
--- 3. Read access for the exception UI and the dashboard app (names are placeholders).
+-- 3. Read access for the exception UI and the dashboard app. rbac creates
+--    COCO_EXCEPTION_UI; <APP_OWNER_ROLE> is a placeholder.
 GRANT USAGE ON DATABASE AI_COST_MGMT TO ROLE COCO_EXCEPTION_UI;
 GRANT USAGE ON SCHEMA AI_COST_MGMT.PUBLIC TO ROLE COCO_EXCEPTION_UI;
 GRANT USAGE ON PROCEDURE AI_COST_MGMT.PUBLIC.COCO_GRANT_LIMIT_EXCEPTION(VARCHAR, VARCHAR, NUMBER, VARCHAR, VARCHAR, NUMBER) TO ROLE COCO_EXCEPTION_UI;

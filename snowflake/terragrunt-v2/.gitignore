@@ -13,3 +13,6 @@
 .env
 
 .DS_Store
+
+# Real people assigned an AI tier role by hand (ai_cost_mgmt); see the .example file
+environment/*/ai_cost_mgmt/manual_assignments.json
