@@ -360,6 +360,27 @@ resource "snowflake_grant_database_role" "database_role_grants" {
 }
 
 # ==============================================================================
+# 2c. APPLICATION ROLES GRANTED TO ACCOUNT ROLES (e.g. SNOWFLAKE.EVENTS_VIEWER,
+#     which reads the event table view SNOWFLAKE.TELEMETRY.EVENTS_VIEW)
+# ==============================================================================
+resource "snowflake_grant_application_role" "application_role_grants" {
+  for_each = merge([
+    for role_key, role_val in var.account_roles : {
+      for app_role in lookup(role_val, "granted_application_roles", []) :
+      "${role_key}_HAS_${app_role}" => {
+        role             = upper(role_key)
+        application_role = join(".", [for part in split(".", upper(app_role)) : "\"${part}\""])
+      }
+    }
+  ]...)
+
+  application_role_name    = each.value.application_role
+  parent_account_role_name = each.value.role
+
+  depends_on = [snowflake_account_role.rbac_roles]
+}
+
+# ==============================================================================
 # 3. USER-TO-ROLE ASSIGNMENTS
 # ==============================================================================
 resource "snowflake_grant_account_role" "user_to_role_grants" {
@@ -542,6 +563,32 @@ resource "snowflake_grant_privileges_to_account_role" "warehouse_grants" {
 }
 
 # ==============================================================================
+# 10b. COMPUTE POOL PRIVILEGES (e.g. MONITOR so SHOW COMPUTE POOLS lists the pool,
+#      OPERATE so a task can suspend it)
+# ==============================================================================
+resource "snowflake_grant_privileges_to_account_role" "compute_pool_grants" {
+  for_each = merge([
+    for role_key, role_val in var.account_roles : {
+      for pool_key, privileges in lookup(role_val, "compute_pool_privileges", {}) :
+      "${role_key}_POOL_${pool_key}" => {
+        role       = upper(role_key)
+        pool_name  = upper(pool_key)
+        privileges = privileges
+      }
+    }
+  ]...)
+
+  account_role_name = each.value.role
+  on_account_object {
+    object_type = "COMPUTE POOL"
+    object_name = each.value.pool_name
+  }
+  privileges = each.value.privileges
+
+  depends_on = [snowflake_account_role.rbac_roles]
+}
+
+# ==============================================================================
 # 11. STORAGE INTEGRATION-LEVEL PRIVILEGES
 # ==============================================================================
 resource "snowflake_grant_privileges_to_account_role" "integration_grants" {
@@ -570,6 +617,35 @@ resource "snowflake_grant_privileges_to_account_role" "integration_grants" {
   depends_on = [snowflake_account_role.rbac_roles]
 }
 
+
+# ==============================================================================
+# 12. ROLE OWNERSHIP (owner_role)
+# ==============================================================================
+# Runs last in this unit so every grant above is made while the rbac unit's role
+# still owns the role; COPY keeps them. After the transfer the rbac unit can still
+# grant and revoke the role (MANAGE GRANTS) but cannot change its comment: change
+# that by hand as the owner, or set the comment before the first apply.
+resource "snowflake_grant_ownership" "role_ownership" {
+  for_each = {
+    for role_key, role_val in var.account_roles : role_key => role_val
+    if lookup(role_val, "owner_role", null) != null
+  }
+
+  account_role_name   = upper(each.value.owner_role)
+  outbound_privileges = "COPY"
+  on {
+    object_type = "ROLE"
+    object_name = upper(each.key)
+  }
+
+  depends_on = [
+    snowflake_account_role.rbac_roles,
+    snowflake_grant_account_role.role_to_role_grants,
+    snowflake_grant_account_role.user_to_role_grants,
+    snowflake_grant_database_role.database_role_grants,
+    snowflake_grant_application_role.application_role_grants,
+  ]
+}
 
 # ==============================================================================
 # 1. STANDARD HUMAN USER ACCOUNTS (USER_TYPE = PERSON)

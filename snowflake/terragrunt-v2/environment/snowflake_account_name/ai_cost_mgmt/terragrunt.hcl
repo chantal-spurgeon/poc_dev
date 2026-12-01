@@ -10,9 +10,13 @@
 #              default)
 #   rbac       the AI_COST_ADMIN role (this unit signs in as it, see account.hcl)
 #
+#   rbac       also creates AI_EXPLORER, AI_DATA_SCIENCE (owned by AI_COST_ADMIN)
+#              and COCO_EXCEPTION_UI when create_ai_cost_roles = true
+#
 # Needs, granted BY HAND (not managed here, see README "AI cost management unit"):
-#   - AI_COST_ADMIN must own the tier roles AI_EXPLORER and AI_DATA_SCIENCE, so
-#     the enforcement and reset procedures can revoke and grant them
+#   - when rbac does not create them (prod): AI_COST_ADMIN must own the tier roles
+#     AI_EXPLORER and AI_DATA_SCIENCE, so the enforcement and reset procedures can
+#     revoke and grant them
 #   - AI_COST_ADMIN must be able to ALTER USER ... SET/UNSET the three CoCo
 #     daily-limit parameters, for the exception procedures
 #   - the exception UI role's USAGE on four procedures and SELECT on two views
@@ -48,6 +52,23 @@ locals {
   # AI_ROLE_BUDGETS and owned by AI_COST_ADMIN (README, hand grants).
   quota_exception_role = "AI_DATA_SCIENCE"
   quota_base_role      = "AI_EXPLORER"
+
+  # The two tier roles above are also the only roles enforcement and the
+  # dashboard check against AI_ROLE_BUDGETS; every procedure takes them from here.
+
+  # Who the monthly reset gives a tier role back to (see reset_scope below).
+  # Prod values are in the comments; the ones set suit a test account.
+  user_domain              = ""                    # user names ending in this; "" = all users. Prod: "CHOP.EDU"
+  dna_role_pattern         = "%DNA%"               # "dna" scope: members of roles LIKE this get a tier role
+  dna_role_exclude         = "%NON_DNA%"           # ...except roles LIKE this
+  data_science_source_role = "DNA_DATA_SCIENTISTS" # its members get quota_exception_role instead of quota_base_role
+
+  # Users given a specific tier role whatever their other roles. People's names
+  # stay out of git: list them in manual_assignments.json next to this file
+  # (gitignored; copy manual_assignments.json.example). No file = nobody; a file
+  # that isn't valid JSON stops the plan rather than quietly meaning nobody.
+  # Prod: create this file before the first apply there.
+  manual_assignments = fileexists("${get_terragrunt_dir()}/manual_assignments.json") ? jsondecode(file("${get_terragrunt_dir()}/manual_assignments.json")) : {}
 
   # Who the 1st-of-month reset gives a tier role back to.
   #   "dna"       = current configuration: members of DNA roles only
@@ -86,6 +107,11 @@ locals {
     exceptions_schema    = local.exceptions_schema
     quota_exception_role = local.quota_exception_role
     quota_base_role      = local.quota_base_role
+    user_domain              = upper(local.user_domain)
+    dna_role_pattern         = upper(local.dna_role_pattern)
+    dna_role_exclude         = upper(local.dna_role_exclude)
+    data_science_source_role = upper(local.data_science_source_role)
+    manual_assignments       = local.manual_assignments
     coco_default_daily   = local.coco_default_daily
     dash_keep_months     = local.dash_keep_months
   }

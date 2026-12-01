@@ -97,10 +97,17 @@ variable "account_roles" {
     granted_roles          = optional(list(string), [])
     granted_users          = optional(list(string), [])
     granted_database_roles = optional(list(string), []) # e.g. "SNOWFLAKE.SECURITY_VIEWER"
+    granted_application_roles = optional(list(string), []) # e.g. "SNOWFLAKE.EVENTS_VIEWER"
+
+    # Hand the role itself to another role after it is created (GRANT OWNERSHIP ON
+    # ROLE ... COPY CURRENT GRANTS). Used for roles a procedure must grant and
+    # revoke, such as the AI tier roles owned by AI_COST_ADMIN.
+    owner_role = optional(string)
     account_privileges     = optional(list(string), [])
 
     warehouse_privileges   = optional(map(list(string)), {})
     integration_privileges = optional(map(list(string)), {})
+    compute_pool_privileges = optional(map(list(string)), {}) # e.g. { "SYSTEM_COMPUTE_POOL_CPU" = ["MONITOR"] }
     database_privileges    = optional(map(list(string)), {})
     schema_privileges      = optional(map(list(string)), {})
 
@@ -144,6 +151,13 @@ variable "account_roles" {
       ]
     ]))
     error_message = "account_privileges may not contain ALL, ALL PRIVILEGES or MANAGE GRANTS."
+  }
+  validation {
+    condition = alltrue([
+      for k, v in var.account_roles :
+      v.owner_role == null || !contains(["ACCOUNTADMIN", "SYSADMIN", "SECURITYADMIN", "USERADMIN", "PUBLIC"], upper(k))
+    ])
+    error_message = "owner_role can only be set on custom roles, not on the built-in ones."
   }
 }
 

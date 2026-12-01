@@ -8,7 +8,9 @@
 #   databases  ADMIN_DB with a FINOPS schema
 #   rbac       the MONITOR_ADMIN role: CREATE TABLE/VIEW/PROCEDURE/TASK on that
 #              schema, EXECUTE TASK, EXECUTE MANAGED TASK, IMPORTED PRIVILEGES on
-#              SNOWFLAKE (this unit signs in as MONITOR_ADMIN, see account.hcl)
+#              SNOWFLAKE, the SNOWFLAKE.EVENTS_VIEWER application role, MONITOR and
+#              OPERATE on monitored_compute_pools (this unit signs in as
+#              MONITOR_ADMIN, see account.hcl; your Terraform user must hold it)
 
 include "root" {
   path = find_in_parent_folders("root.hcl")
@@ -46,6 +48,7 @@ locals {
   # Set to a pool name to create the task (it is created STOPPED, see below).
   # It SUSPENDS A SHARED POOL when nothing was busy for 30 minutes, so read the
   # README section on it before turning it on.
+  # A pool set here must also be in rbac's monitored_compute_pools (MONITOR + OPERATE).
   idle_suspend_pool = "SYSTEM_COMPUTE_POOL_CPU"
 
   sql_vars = {

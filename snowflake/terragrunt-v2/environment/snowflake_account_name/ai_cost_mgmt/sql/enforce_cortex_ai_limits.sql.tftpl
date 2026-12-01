@@ -13,7 +13,7 @@ BEGIN
         role_members AS (
             SELECT GRANTEE_NAME AS USER_NAME, ROLE AS TIER_ROLE
             FROM SNOWFLAKE.ACCOUNT_USAGE.GRANTS_TO_USERS
-            WHERE ROLE IN ('AI_EXPLORER', 'AI_DATA_SCIENCE') AND DELETED_ON IS NULL
+            WHERE ROLE IN ('${quota_base_role}', '${quota_exception_role}') AND DELETED_ON IS NULL
         ),
         
         -- Per-model token rates for REST API cost estimation (Table 6b: Cortex Inference with Prompt Caching: https://www.snowflake.com/legal-files/CreditConsumptionTable.pdf)
