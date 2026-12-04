@@ -1,12 +1,13 @@
 /* =============================================================================
    Shared-warehouse guest cost LOGGING  (no alerts, no email)
    -----------------------------------------------------------------------------
-   A large warehouse is used by one service account. A group of users ("guests")
+   A large warehouse is used by two service accounts (SVC_TDL, SVC_LAKE_ETL).
+   A group of users ("guests")
    has temporary access. Once a day, log each guest's compute credits and the
-   percent increase they caused over the service account's own usage.
+   percent increase they caused over the service accounts' combined usage.
 
    Objects (all in COMMON.ADMIN):
-     WH_SHARED_COST_CONFIG       which warehouse + which service account to exclude
+     WH_SHARED_COST_CONFIG       which warehouse + which service accounts form the baseline
      WH_GUEST_COST_HOURLY_V      per guest per hour: credits (used by the procedure)
      WH_GUEST_COST_DAILY_LOG     the log: one row per guest per day + an _ALL_GUESTS_ row
      LOG_WH_GUEST_COST(days)     writes/refreshes the log for the last N days (idempotent)
@@ -16,21 +17,21 @@
      billed_credits    = what the warehouse billed for compute that day
                          (WAREHOUSE_METERING_HISTORY.CREDITS_USED_COMPUTE)
      guest_credits     = credits the guests added:
-                           - hours when the service account ran nothing: the
+                           - hours when neither service account ran: the
                              whole billed hour (incl. resume + idle tail),
                              split among guests by usage
-                           - hours the service account also ran: only the
+                           - hours a service account also ran: only the
                              credits Snowflake attributes to guest queries
      baseline_credits  = billed_credits - all guests' guest_credits
-                         (≈ what the service account alone would have cost)
+                         (≈ what SVC_TDL + SVC_LAKE_ETL alone would have cost)
      pct_increase      = 100 * guest_credits / baseline_credits
                          On a guest row: that user's share of the increase.
                          On the _ALL_GUESTS_ row: the total increase.
-                         NULL if the service account didn't run that day.
+                         NULL if neither service account ran that day.
    Estimates are hour-granular. Source data lags up to 8 hours, so the daily run
    refreshes the last 3 days to pick up late-arriving rows.
 
-   Placeholders: BIG_WH, SVC_ACCOUNT, MONITORING_ALERT_ADMIN
+   Placeholders: BIG_WH, MONITORING_ALERT_ADMIN
    ============================================================================= */
 
 
@@ -58,15 +59,21 @@ USE SCHEMA COMMON.ADMIN;
    ----------------------------------------------------------------------------- */
 CREATE TABLE IF NOT EXISTS COMMON.ADMIN.WH_SHARED_COST_CONFIG (
   warehouse_name   VARCHAR       NOT NULL,   -- upper case, as Snowflake stores it
-  owner_user_name  VARCHAR       NOT NULL,   -- service account; excluded from guest cost
+  owner_user_name  VARCHAR       NOT NULL,   -- baseline service account (one row each)
   is_active        BOOLEAN       NOT NULL DEFAULT TRUE,
   added_on         TIMESTAMP_LTZ DEFAULT CURRENT_TIMESTAMP(),
   notes            VARCHAR
 );
 
+-- One row per baseline (service) account per warehouse. Everyone else on the
+-- warehouse is a guest. To add/remove a baseline account later, add/deactivate a row.
 MERGE INTO COMMON.ADMIN.WH_SHARED_COST_CONFIG t
-USING (SELECT 'BIG_WH' AS warehouse_name, 'SVC_ACCOUNT' AS owner_user_name) s
-   ON t.warehouse_name = s.warehouse_name
+USING (
+    SELECT column1 AS warehouse_name, column2 AS owner_user_name
+    FROM VALUES ('BIG_WH', 'SVC_TDL'),
+                ('BIG_WH', 'SVC_LAKE_ETL')
+) s
+   ON t.warehouse_name = s.warehouse_name AND t.owner_user_name = s.owner_user_name
 WHEN NOT MATCHED THEN INSERT (warehouse_name, owner_user_name, notes)
   VALUES (s.warehouse_name, s.owner_user_name,
           'Temporary guest access, monitoring started ' || TO_VARCHAR(CURRENT_DATE()));
@@ -76,21 +83,28 @@ WHEN NOT MATCHED THEN INSERT (warehouse_name, owner_user_name, notes)
    2. Hourly guest credits (feeds the log)
    ----------------------------------------------------------------------------- */
 CREATE OR REPLACE VIEW COMMON.ADMIN.WH_GUEST_COST_HOURLY_V
-  COMMENT = 'Per guest user per hour on shared warehouses: attributed and incremental credits (service account excluded)'
+  COMMENT = 'Per guest user per hour on shared warehouses: attributed and incremental credits (baseline service accounts excluded)'
 AS
-WITH cfg AS (
-    SELECT * FROM COMMON.ADMIN.WH_SHARED_COST_CONFIG WHERE is_active
+WITH owners AS (     -- baseline accounts (one row per warehouse/account)
+    SELECT warehouse_name, owner_user_name
+    FROM COMMON.ADMIN.WH_SHARED_COST_CONFIG WHERE is_active
+),
+wh AS (             -- monitored warehouses (one row each, so joins don't fan out)
+    SELECT DISTINCT warehouse_name FROM owners
 ),
 q AS (
     SELECT a.warehouse_name,
            DATE_TRUNC('hour', a.start_time)                          AS usage_hour,
            a.user_name,
-           IFF(a.user_name = c.owner_user_name, 'OWNER', 'GUEST')    AS user_class,
+           IFF(o.owner_user_name IS NOT NULL, 'OWNER', 'GUEST')      AS user_class,
            COUNT(*)                                                  AS query_count,
            SUM(a.credits_attributed_compute
                + COALESCE(a.credits_used_query_acceleration, 0))     AS attributed_credits
     FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_ATTRIBUTION_HISTORY a
-    JOIN cfg c ON a.warehouse_name = c.warehouse_name
+    JOIN wh w
+      ON w.warehouse_name = a.warehouse_name
+    LEFT JOIN owners o
+      ON o.warehouse_name = a.warehouse_name AND o.owner_user_name = a.user_name
     WHERE a.start_time >= DATEADD('day', -90, CURRENT_DATE())
     GROUP BY 1, 2, 3, 4
 ),
@@ -104,7 +118,7 @@ hour_totals AS (
 metered AS (
     SELECT m.warehouse_name, m.start_time AS usage_hour, m.credits_used_compute AS billed_credits
     FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY m
-    JOIN cfg c ON m.warehouse_name = c.warehouse_name
+    JOIN wh w ON w.warehouse_name = m.warehouse_name
     WHERE m.start_time >= DATEADD('day', -90, CURRENT_DATE())
 )
 SELECT q.warehouse_name,
@@ -136,7 +150,7 @@ CREATE TABLE IF NOT EXISTS COMMON.ADMIN.WH_GUEST_COST_DAILY_LOG (
   query_count        NUMBER,
   guest_credits      NUMBER(18,6),             -- credits this guest (or all guests) added
   billed_credits     NUMBER(18,6),             -- warehouse compute billed that day
-  baseline_credits   NUMBER(18,6),             -- billed minus all guests ≈ service account alone
+  baseline_credits   NUMBER(18,6),             -- billed minus all guests ≈ both service accounts alone
   pct_increase       NUMBER(9,2),              -- 100 * guest_credits / baseline_credits
   logged_at          TIMESTAMP_LTZ NOT NULL
 )
@@ -157,8 +171,9 @@ BEGIN
 
   MERGE INTO COMMON.ADMIN.WH_GUEST_COST_DAILY_LOG t
   USING (
-      WITH cfg AS (
-          SELECT * FROM COMMON.ADMIN.WH_SHARED_COST_CONFIG WHERE is_active
+      WITH cfg AS (   -- DISTINCT: config has one row per baseline account
+          SELECT DISTINCT warehouse_name
+          FROM COMMON.ADMIN.WH_SHARED_COST_CONFIG WHERE is_active
       ),
       guest AS (   -- per guest per day
           SELECT warehouse_name, TO_DATE(usage_hour) AS usage_date, user_name,
