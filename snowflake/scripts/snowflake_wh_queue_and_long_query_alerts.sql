@@ -7,19 +7,25 @@
      3) Blocked queries         WARNING  BLOCKED on a lock > 5 minutes
 
    Design notes
-   - Both alerts are SERVERLESS (no WAREHOUSE param), so a 1-minute schedule
+   - All alerts are SERVERLESS (no WAREHOUSE param), so a 1-minute schedule
      does not keep a warehouse awake 24/7.
-   - Detection uses INFORMATION_SCHEMA.QUERY_HISTORY() (near real time).
-     ACCOUNT_USAGE views lag by up to ~45 min-3 hrs and are no use here.
+   - Detection uses the QUERY_HISTORY() *table function* (near real time).
+     It is NOT a view: it won't appear in INFORMATION_SCHEMA.VIEWS or the object
+     browser, but it exists in every database's INFORMATION_SCHEMA and is called
+     as TABLE(COMMON.INFORMATION_SCHEMA.QUERY_HISTORY(...)). It returns
+     account-wide results whichever database you call it through.
+     ALERT_HISTORY() (section 4) is also a table function.
+     The ACCOUNT_USAGE.QUERY_HISTORY view lags by up to ~45 min, so it's no use here.
    - QUERY_HISTORY() cannot be called from a stored procedure, so the query
      lives in the alert CONDITION. The action passes the condition's query ID to
      a procedure, which reads the results with RESULT_SCAN.
-   - De-duplication: every notification is logged to ALERT_EVENTS.
+   - De-duplication: every notification is logged to ALERT_NOTIFICATION_LOG.
        * Queue: re-notify a warehouse at most every 15 min per severity;
          WARNING -> CRITICAL escalation always notifies right away.
        * Long-running: notify once per query at WARNING and once at CRITICAL.
-   - Replace placeholders:  MONITORING (db), ALERTS (schema),
-     MONITORING_ALERT_ADMIN (role), MONITORING_EMAIL_INT, dba-team@yourco.com
+   - All objects live in COMMON.ADMIN.
+   - Replace placeholders: MONITORING_ALERT_ADMIN (role), MONITORING_EMAIL_INT,
+     dba-team@yourco.com
    ============================================================================= */
 
 
@@ -59,16 +65,19 @@ BEGIN
 END;
 $$;
 
-CREATE DATABASE IF NOT EXISTS MONITORING;
-CREATE SCHEMA   IF NOT EXISTS MONITORING.ALERTS;
-GRANT USAGE ON DATABASE MONITORING        TO ROLE MONITORING_ALERT_ADMIN;
-GRANT ALL   ON SCHEMA   MONITORING.ALERTS TO ROLE MONITORING_ALERT_ADMIN;
+-- All objects live in the existing COMMON.ADMIN schema (no new db/schema).
+-- Grant only what's needed to create these objects there.
+GRANT USAGE            ON DATABASE COMMON       TO ROLE MONITORING_ALERT_ADMIN;
+GRANT USAGE            ON SCHEMA   COMMON.ADMIN TO ROLE MONITORING_ALERT_ADMIN;
+GRANT CREATE TABLE     ON SCHEMA   COMMON.ADMIN TO ROLE MONITORING_ALERT_ADMIN;  -- also covers the temp table
+GRANT CREATE PROCEDURE ON SCHEMA   COMMON.ADMIN TO ROLE MONITORING_ALERT_ADMIN;
+GRANT CREATE ALERT     ON SCHEMA   COMMON.ADMIN TO ROLE MONITORING_ALERT_ADMIN;
 
 
 USE ROLE MONITORING_ALERT_ADMIN;
-USE SCHEMA MONITORING.ALERTS;
+USE SCHEMA COMMON.ADMIN;
 
-CREATE TABLE IF NOT EXISTS MONITORING.ALERTS.ALERT_EVENTS (
+CREATE TABLE IF NOT EXISTS COMMON.ADMIN.ALERT_NOTIFICATION_LOG (
   event_ts      TIMESTAMP_LTZ NOT NULL,
   alert_name    VARCHAR       NOT NULL,   -- WH_QUEUE | LONG_RUNNING_QUERY
   entity_key    VARCHAR       NOT NULL,   -- warehouse name or query_id
@@ -81,7 +90,7 @@ CREATE TABLE IF NOT EXISTS MONITORING.ALERTS.ALERT_EVENTS (
 /* -----------------------------------------------------------------------------
    1. WAREHOUSE QUEUE ALERT
    ----------------------------------------------------------------------------- */
-CREATE OR REPLACE PROCEDURE MONITORING.ALERTS.NOTIFY_WH_QUEUE(CONDITION_QUERY_ID VARCHAR)
+CREATE OR REPLACE PROCEDURE COMMON.ADMIN.NOTIFY_WH_QUEUE(CONDITION_QUERY_ID VARCHAR)
 RETURNS VARCHAR
 LANGUAGE SQL
 EXECUTE AS CALLER          -- caller's rights so RESULT_SCAN can see the alert's condition query
@@ -95,7 +104,7 @@ DECLARE
   v_subject    VARCHAR;
   v_body       VARCHAR;
 BEGIN
-  INSERT INTO MONITORING.ALERTS.ALERT_EVENTS
+  INSERT INTO COMMON.ADMIN.ALERT_NOTIFICATION_LOG
          (event_ts, alert_name, entity_key, severity, metric_value, details)
   SELECT :v_run_ts, 'WH_QUEUE', h.warehouse_name, h.severity, h.queued_count,
          OBJECT_CONSTRUCT('oldest_queued_since', h.oldest_queued_since,
@@ -107,7 +116,7 @@ BEGIN
   ) h
   WHERE NOT EXISTS (
       SELECT 1
-      FROM MONITORING.ALERTS.ALERT_EVENTS e
+      FROM COMMON.ADMIN.ALERT_NOTIFICATION_LOG e
       WHERE e.alert_name = 'WH_QUEUE'
         AND e.entity_key = h.warehouse_name
         AND e.event_ts  >= DATEADD('minute', -15, :v_run_ts)
@@ -121,7 +130,7 @@ BEGIN
                  || TO_VARCHAR(details:oldest_queued_since::TIMESTAMP_LTZ, 'YYYY-MM-DD HH24:MI:SS TZH:TZM'),
                  '\n') WITHIN GROUP (ORDER BY metric_value DESC)
     INTO :v_new, :v_critical, :v_lines
-  FROM MONITORING.ALERTS.ALERT_EVENTS
+  FROM COMMON.ADMIN.ALERT_NOTIFICATION_LOG
   WHERE alert_name = 'WH_QUEUE' AND event_ts = :v_run_ts;
 
   IF (v_new > 0) THEN
@@ -136,7 +145,7 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE ALERT MONITORING.ALERTS.WH_QUEUE_ALERT
+CREATE OR REPLACE ALERT COMMON.ADMIN.WH_QUEUE_ALERT
   SCHEDULE = '1 MINUTE'             -- serverless: no WAREHOUSE parameter
   COMMENT  = 'WARNING >5 / CRITICAL >10 queued queries per warehouse'
   IF (EXISTS (
@@ -144,7 +153,7 @@ CREATE OR REPLACE ALERT MONITORING.ALERTS.WH_QUEUE_ALERT
              COUNT_IF(UPPER(execution_status) = 'QUEUED')  AS queued_count,
              COUNT_IF(UPPER(execution_status) = 'RUNNING') AS running_count,
              MIN(IFF(UPPER(execution_status) = 'QUEUED', start_time, NULL)) AS oldest_queued_since
-      FROM TABLE(MONITORING.INFORMATION_SCHEMA.QUERY_HISTORY(
+      FROM TABLE(COMMON.INFORMATION_SCHEMA.QUERY_HISTORY(
                END_TIME_RANGE_START => DATEADD('minute', -5, CURRENT_TIMESTAMP()),
                -- END_TIME_RANGE_END omitted on purpose: that's what includes in-flight queries
                RESULT_LIMIT         => 10000))
@@ -154,13 +163,13 @@ CREATE OR REPLACE ALERT MONITORING.ALERTS.WH_QUEUE_ALERT
       HAVING COUNT_IF(UPPER(execution_status) = 'QUEUED') > 5
   ))
   THEN
-    CALL MONITORING.ALERTS.NOTIFY_WH_QUEUE(SNOWFLAKE.ALERT.GET_CONDITION_QUERY_UUID());
+    CALL COMMON.ADMIN.NOTIFY_WH_QUEUE(SNOWFLAKE.ALERT.GET_CONDITION_QUERY_UUID());
 
 
 /* -----------------------------------------------------------------------------
    2. LONG-RUNNING QUERY ALERT
    ----------------------------------------------------------------------------- */
-CREATE OR REPLACE PROCEDURE MONITORING.ALERTS.NOTIFY_LONG_RUNNING(CONDITION_QUERY_ID VARCHAR)
+CREATE OR REPLACE PROCEDURE COMMON.ADMIN.NOTIFY_LONG_RUNNING(CONDITION_QUERY_ID VARCHAR)
 RETURNS VARCHAR
 LANGUAGE SQL
 EXECUTE AS CALLER
@@ -174,7 +183,7 @@ DECLARE
   v_subject    VARCHAR;
   v_body       VARCHAR;
 BEGIN
-  INSERT INTO MONITORING.ALERTS.ALERT_EVENTS
+  INSERT INTO COMMON.ADMIN.ALERT_NOTIFICATION_LOG
          (event_ts, alert_name, entity_key, severity, metric_value, details)
   SELECT :v_run_ts, 'LONG_RUNNING_QUERY', h.query_id, h.severity, h.running_minutes,
          OBJECT_CONSTRUCT('user_name', h.user_name, 'role_name', h.role_name,
@@ -187,7 +196,7 @@ BEGIN
   ) h
   WHERE NOT EXISTS (                                   -- once per query per severity
       SELECT 1
-      FROM MONITORING.ALERTS.ALERT_EVENTS e
+      FROM COMMON.ADMIN.ALERT_NOTIFICATION_LOG e
       WHERE e.alert_name = 'LONG_RUNNING_QUERY'
         AND e.entity_key = h.query_id
         AND e.event_ts  >= DATEADD('day', -1, :v_run_ts)
@@ -205,7 +214,7 @@ BEGIN
                  || '\n    ' || COALESCE(details:query_snippet::VARCHAR, ''),
                  '\n\n') WITHIN GROUP (ORDER BY metric_value DESC)
     INTO :v_new, :v_critical, :v_lines
-  FROM MONITORING.ALERTS.ALERT_EVENTS
+  FROM COMMON.ADMIN.ALERT_NOTIFICATION_LOG
   WHERE alert_name = 'LONG_RUNNING_QUERY' AND event_ts = :v_run_ts;
 
   IF (v_new > 0) THEN
@@ -221,7 +230,7 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE ALERT MONITORING.ALERTS.LONG_RUNNING_QUERY_ALERT
+CREATE OR REPLACE ALERT COMMON.ADMIN.LONG_RUNNING_QUERY_ALERT
   SCHEDULE = '5 MINUTE'
   COMMENT  = 'WARNING >15 min / CRITICAL >30 min running queries'
   IF (EXISTS (
@@ -240,7 +249,7 @@ CREATE OR REPLACE ALERT MONITORING.ALERTS.LONG_RUNNING_QUERY_ALERT
                      + COALESCE(queued_provisioning_time, 0)
                      + COALESCE(queued_repair_time, 0) ) / 1000            AS run_seconds,
                  LEFT(REGEXP_REPLACE(query_text, '\\s+', ' '), 300)        AS query_snippet
-          FROM TABLE(MONITORING.INFORMATION_SCHEMA.QUERY_HISTORY(
+          FROM TABLE(COMMON.INFORMATION_SCHEMA.QUERY_HISTORY(
                    END_TIME_RANGE_START => DATEADD('minute', -10, CURRENT_TIMESTAMP()),
                    RESULT_LIMIT         => 10000))
           WHERE UPPER(execution_status) = 'RUNNING'                 -- excludes QUEUED / RESUMING_WAREHOUSE
@@ -251,7 +260,7 @@ CREATE OR REPLACE ALERT MONITORING.ALERTS.LONG_RUNNING_QUERY_ALERT
       WHERE run_seconds > 15 * 60
   ))
   THEN
-    CALL MONITORING.ALERTS.NOTIFY_LONG_RUNNING(SNOWFLAKE.ALERT.GET_CONDITION_QUERY_UUID());
+    CALL COMMON.ADMIN.NOTIFY_LONG_RUNNING(SNOWFLAKE.ALERT.GET_CONDITION_QUERY_UUID());
 
 
 /* -----------------------------------------------------------------------------
@@ -264,13 +273,13 @@ CREATE OR REPLACE ALERT MONITORING.ALERTS.LONG_RUNNING_QUERY_ALERT
      The larger of the two is used. The condition returns EVERY currently blocked
      query (not just >5 min ones) so first-seen tracking starts on time.
    ----------------------------------------------------------------------------- */
-CREATE TABLE IF NOT EXISTS MONITORING.ALERTS.BLOCKED_QUERY_SEEN (
+CREATE TABLE IF NOT EXISTS COMMON.ADMIN.BLOCKED_QUERY_SEEN (
   query_id       VARCHAR       NOT NULL,
   first_seen_ts  TIMESTAMP_LTZ NOT NULL,
   last_seen_ts   TIMESTAMP_LTZ NOT NULL
 );
 
-CREATE OR REPLACE PROCEDURE MONITORING.ALERTS.NOTIFY_BLOCKED(CONDITION_QUERY_ID VARCHAR)
+CREATE OR REPLACE PROCEDURE COMMON.ADMIN.NOTIFY_BLOCKED(CONDITION_QUERY_ID VARCHAR)
 RETURNS VARCHAR
 LANGUAGE SQL
 EXECUTE AS CALLER
@@ -284,13 +293,13 @@ DECLARE
   v_body       VARCHAR;
 BEGIN
   -- Snapshot the condition results once (RESULT_SCAN is used twice below)
-  CREATE OR REPLACE TEMPORARY TABLE BLOCKED_NOW AS
+  CREATE OR REPLACE TEMPORARY TABLE COMMON.ADMIN.BLOCKED_NOW AS
     SELECT * FROM TABLE(RESULT_SCAN(:CONDITION_QUERY_ID));
 
   -- Track first time seen BLOCKED. If a query was unblocked (not seen for >3 min)
   -- and is blocked again, restart its clock.
-  MERGE INTO MONITORING.ALERTS.BLOCKED_QUERY_SEEN s
-  USING BLOCKED_NOW b
+  MERGE INTO COMMON.ADMIN.BLOCKED_QUERY_SEEN s
+  USING COMMON.ADMIN.BLOCKED_NOW b
      ON s.query_id = b.query_id
   WHEN MATCHED AND s.last_seen_ts < DATEADD('minute', -3, :v_run_ts) THEN
        UPDATE SET first_seen_ts = :v_run_ts, last_seen_ts = :v_run_ts
@@ -299,7 +308,7 @@ BEGIN
   WHEN NOT MATCHED THEN
        INSERT (query_id, first_seen_ts, last_seen_ts) VALUES (b.query_id, :v_run_ts, :v_run_ts);
 
-  INSERT INTO MONITORING.ALERTS.ALERT_EVENTS
+  INSERT INTO COMMON.ADMIN.ALERT_NOTIFICATION_LOG
          (event_ts, alert_name, entity_key, severity, metric_value, details)
   SELECT :v_run_ts, 'BLOCKED_QUERY', h.query_id, 'WARNING', h.blocked_minutes,
          OBJECT_CONSTRUCT('user_name', h.user_name, 'role_name', h.role_name,
@@ -309,19 +318,19 @@ BEGIN
       SELECT b.*,
              FLOOR(GREATEST(COALESCE(b.blocked_seconds, 0),
                             DATEDIFF('second', s.first_seen_ts, :v_run_ts)) / 60) AS blocked_minutes
-      FROM BLOCKED_NOW b
-      JOIN MONITORING.ALERTS.BLOCKED_QUERY_SEEN s ON s.query_id = b.query_id
+      FROM COMMON.ADMIN.BLOCKED_NOW b
+      JOIN COMMON.ADMIN.BLOCKED_QUERY_SEEN s ON s.query_id = b.query_id
   ) h
   WHERE h.blocked_minutes >= 5
     AND NOT EXISTS (
-      SELECT 1 FROM MONITORING.ALERTS.ALERT_EVENTS e
+      SELECT 1 FROM COMMON.ADMIN.ALERT_NOTIFICATION_LOG e
       WHERE e.alert_name = 'BLOCKED_QUERY'
         AND e.entity_key = h.query_id
         AND e.event_ts  >= DATEADD('day', -1, :v_run_ts)
   );
 
   -- Housekeeping for the tracking table
-  DELETE FROM MONITORING.ALERTS.BLOCKED_QUERY_SEEN
+  DELETE FROM COMMON.ADMIN.BLOCKED_QUERY_SEEN
   WHERE last_seen_ts < DATEADD('day', -1, :v_run_ts);
 
   SELECT COUNT(*),
@@ -333,7 +342,7 @@ BEGIN
                  || '\n    ' || COALESCE(details:query_snippet::VARCHAR, ''),
                  '\n\n') WITHIN GROUP (ORDER BY metric_value DESC)
     INTO :v_new, :v_lines
-  FROM MONITORING.ALERTS.ALERT_EVENTS
+  FROM COMMON.ADMIN.ALERT_NOTIFICATION_LOG
   WHERE alert_name = 'BLOCKED_QUERY' AND event_ts = :v_run_ts;
 
   IF (v_new > 0) THEN
@@ -350,28 +359,28 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE ALERT MONITORING.ALERTS.BLOCKED_QUERY_ALERT
+CREATE OR REPLACE ALERT COMMON.ADMIN.BLOCKED_QUERY_ALERT
   SCHEDULE = '1 MINUTE'
   COMMENT  = 'WARNING when a query is BLOCKED (lock wait) > 5 min'
   IF (EXISTS (
       SELECT query_id, transaction_id, user_name, role_name, warehouse_name, start_time,
              COALESCE(transaction_blocked_time, 0) / 1000       AS blocked_seconds,
              LEFT(REGEXP_REPLACE(query_text, '\\s+', ' '), 300) AS query_snippet
-      FROM TABLE(MONITORING.INFORMATION_SCHEMA.QUERY_HISTORY(
+      FROM TABLE(COMMON.INFORMATION_SCHEMA.QUERY_HISTORY(
                END_TIME_RANGE_START => DATEADD('minute', -5, CURRENT_TIMESTAMP()),
                RESULT_LIMIT         => 10000))
       WHERE UPPER(execution_status) = 'BLOCKED'
   ))
   THEN
-    CALL MONITORING.ALERTS.NOTIFY_BLOCKED(SNOWFLAKE.ALERT.GET_CONDITION_QUERY_UUID());
+    CALL COMMON.ADMIN.NOTIFY_BLOCKED(SNOWFLAKE.ALERT.GET_CONDITION_QUERY_UUID());
 
 
 /* -----------------------------------------------------------------------------
    3. Turn on (alerts are created SUSPENDED)
    ----------------------------------------------------------------------------- */
-ALTER ALERT MONITORING.ALERTS.WH_QUEUE_ALERT           RESUME;
-ALTER ALERT MONITORING.ALERTS.LONG_RUNNING_QUERY_ALERT RESUME;
-ALTER ALERT MONITORING.ALERTS.BLOCKED_QUERY_ALERT      RESUME;
+ALTER ALERT COMMON.ADMIN.WH_QUEUE_ALERT           RESUME;
+ALTER ALERT COMMON.ADMIN.LONG_RUNNING_QUERY_ALERT RESUME;
+ALTER ALERT COMMON.ADMIN.BLOCKED_QUERY_ALERT      RESUME;
 
 
 /* -----------------------------------------------------------------------------
@@ -396,12 +405,59 @@ ALTER ALERT MONITORING.ALERTS.BLOCKED_QUERY_ALERT      RESUME;
 
 -- Alert execution history / errors
 SELECT name, state, scheduled_time, completed_time, sql_error_message
-FROM TABLE(MONITORING.INFORMATION_SCHEMA.ALERT_HISTORY(
+FROM TABLE(COMMON.INFORMATION_SCHEMA.ALERT_HISTORY(
        SCHEDULED_TIME_RANGE_START => DATEADD('hour', -2, CURRENT_TIMESTAMP())))
 ORDER BY scheduled_time DESC;
 
 -- What was sent
-SELECT * FROM MONITORING.ALERTS.ALERT_EVENTS ORDER BY event_ts DESC LIMIT 100;
+SELECT * FROM COMMON.ADMIN.ALERT_NOTIFICATION_LOG ORDER BY event_ts DESC LIMIT 100;
 
 -- Housekeeping (run occasionally or from a weekly task)
--- DELETE FROM MONITORING.ALERTS.ALERT_EVENTS WHERE event_ts < DATEADD('day', -90, CURRENT_TIMESTAMP());
+-- DELETE FROM COMMON.ADMIN.ALERT_NOTIFICATION_LOG WHERE event_ts < DATEADD('day', -90, CURRENT_TIMESTAMP());
+
+
+/* -----------------------------------------------------------------------------
+   5. Flattened view of the notification log (for engineers investigating)
+      One row per notification, JSON details as columns.
+      user_name is NULL for WH_QUEUE rows (that alert is per warehouse).
+      is_highest_severity = TRUE on the most severe/latest row per query/warehouse
+      event, so "one row per query" is just: WHERE is_highest_severity.
+   ----------------------------------------------------------------------------- */
+CREATE OR REPLACE VIEW COMMON.ADMIN.ALERT_NOTIFICATION_LOG_V
+  COMMENT = 'ALERT_NOTIFICATION_LOG with details JSON flattened into columns'
+AS
+SELECT event_ts,
+       alert_name,                                     -- WH_QUEUE | LONG_RUNNING_QUERY | BLOCKED_QUERY
+       severity,
+       entity_key,                                     -- warehouse (WH_QUEUE) or query_id
+       IFF(alert_name = 'WH_QUEUE', NULL, entity_key)  AS query_id,
+       metric_value,                                   -- queued count | run minutes | minutes blocked
+       details:user_name::STRING                       AS user_name,
+       details:role_name::STRING                       AS role_name,
+       COALESCE(details:warehouse_name::STRING,
+                IFF(alert_name = 'WH_QUEUE', entity_key, NULL)) AS warehouse_name,
+       details:warehouse_size::STRING                  AS warehouse_size,
+       details:start_time::TIMESTAMP_LTZ               AS query_start,
+       details:queued_minutes::NUMBER                  AS queued_minutes,      -- long-running
+       details:transaction_id::NUMBER                  AS transaction_id,      -- blocked
+       details:running_count::NUMBER                   AS running_count,       -- queue
+       details:oldest_queued_since::TIMESTAMP_LTZ      AS oldest_queued_since, -- queue
+       details:query_snippet::STRING                   AS query_snippet,
+       ROW_NUMBER() OVER (PARTITION BY alert_name, entity_key, TO_DATE(event_ts)
+                          ORDER BY IFF(severity = 'CRITICAL', 1, 2), event_ts DESC) = 1
+                                                       AS is_highest_severity,
+       details                                         AS details_raw
+FROM COMMON.ADMIN.ALERT_NOTIFICATION_LOG
+WHERE alert_name IN ('WH_QUEUE', 'LONG_RUNNING_QUERY', 'BLOCKED_QUERY');
+
+-- Read access for engineers (replace ENGINEER_ROLE):
+-- GRANT USAGE  ON DATABASE COMMON                          TO ROLE ENGINEER_ROLE;
+-- GRANT USAGE  ON SCHEMA   COMMON.ADMIN                    TO ROLE ENGINEER_ROLE;
+-- GRANT SELECT ON VIEW     COMMON.ADMIN.ALERT_NOTIFICATION_LOG_V TO ROLE ENGINEER_ROLE;
+
+-- Example: one user's alerts, last 30 days, one row per query
+-- SELECT * FROM COMMON.ADMIN.ALERT_NOTIFICATION_LOG_V
+-- WHERE user_name = UPPER('<user_name>')
+--   AND is_highest_severity
+--   AND event_ts >= DATEADD('day', -30, CURRENT_TIMESTAMP())
+-- ORDER BY event_ts DESC;
