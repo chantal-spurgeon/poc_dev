@@ -2,8 +2,9 @@
 -- Recomputes the current and prior month in full each run, so it is idempotent and
 -- catches late rows across the month boundary (QUERY_HISTORY latency is ~45 minutes).
 -- Source: SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY. Scope: Snowflake-billed egress from
--- unloads (COPY INTO @stage etc.). Rates are your original ones: confirm them against
--- your rate card.
+-- unloads (COPY INTO @stage etc.). Rates are list prices from Snowflake's Credit
+-- Consumption Table, Table 4(a) (effective Dec 18, 2026), for AWS US commercial regions:
+-- same region free, other AWS region $20/TB, other cloud $90/TB.
 BEGIN
     MERGE INTO ${monitor_schema}.EGRESS_BY_ROLE_MONTHLY t
     USING (
@@ -34,7 +35,9 @@ BEGIN
                        -- same region as this account: no charge
                        -- (SPLIT_PART strips an org region-group prefix, e.g. PUBLIC.)
                        WHEN target_region_id = SPLIT_PART(CURRENT_REGION(), '.', -1) THEN 0
-                       WHEN target_cloud = 'AWS' AND target_region = 'us-east-1'     THEN 0.02
+                       -- another AWS region (this account is on AWS)
+                       WHEN target_cloud = 'AWS'                                     THEN 0.02
+                       -- another cloud
                        ELSE 0.09
                    END AS rate_per_gb
             FROM agg

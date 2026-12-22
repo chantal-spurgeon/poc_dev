@@ -4,7 +4,10 @@
    Source : SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY (outbound_data_transfer_*)
    Scope  : Snowflake-billed egress from unloads (COPY INTO @stage, etc.).
             GCS -> Snowflake loads are billed by Google and are NOT here.
-   Rates  : Your original rates. Confirm against your Snowflake rate card.
+   Rates  : List prices from Snowflake's Credit Consumption Table, Table 4(a)
+            (effective Dec 18, 2026), for accounts in AWS US commercial regions:
+            same region free, other AWS region $20/TB, other cloud $90/TB.
+            https://www.snowflake.com/legal-files/CreditConsumptionTable.pdf
 
    Replace before running:
      <admin_role>     role that will own the table, procedure, and task
@@ -79,7 +82,9 @@ BEGIN
                        -- same region as this account: no charge
                        -- (SPLIT_PART strips an org region-group prefix, e.g. PUBLIC.)
                        WHEN target_region_id = SPLIT_PART(CURRENT_REGION(), '.', -1) THEN 0
-                       WHEN target_cloud = 'AWS' AND target_region = 'us-east-1'     THEN 0.02
+                       -- another AWS region (this account is on AWS)
+                       WHEN target_cloud = 'AWS'                                     THEN 0.02
+                       -- another cloud
                        ELSE 0.09
                    END AS rate_per_gb
             FROM agg
