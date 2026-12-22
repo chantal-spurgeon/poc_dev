@@ -1,0 +1,1955 @@
+{
+  "spec_version": 2,
+  "spec_revision": 5,
+  "version": 2,
+  "title": "Snowflake Cost Observatory",
+  "filters": {
+    "PERIOD": {
+      "label": "Period",
+      "mode": "single_select",
+      "valueType": "STRING",
+      "options": {
+        "source": "query",
+        "datasources": [
+          "ds-period-options"
+        ]
+      },
+      "default_values": [
+        "Month to date"
+      ]
+    },
+    "CUSTOM_RANGE": {
+      "label": "Custom range (overrides Period)",
+      "mode": "range",
+      "valueType": "DATE",
+      "default_values": []
+    },
+    "EDITION": {
+      "label": "Snowflake edition (price)",
+      "mode": "single_select",
+      "valueType": "STRING",
+      "options": {
+        "source": "query",
+        "datasources": [
+          "ds-edition-options"
+        ]
+      },
+      "default_values": [
+        "Business Critical"
+      ]
+    },
+    "VIEW_BY": {
+      "label": "Deep dive: view by",
+      "mode": "single_select",
+      "valueType": "STRING",
+      "options": {
+        "source": "query",
+        "datasources": [
+          "ds-view-by-options"
+        ]
+      },
+      "default_values": [
+        "Warehouse"
+      ]
+    },
+    "WAREHOUSE": {
+      "label": "Warehouse",
+      "mode": "multi_select",
+      "valueType": "STRING",
+      "options": {
+        "source": "query",
+        "datasources": [
+          "ds-warehouse-options"
+        ]
+      },
+      "default_values": []
+    },
+    "USER_NAME": {
+      "label": "User",
+      "mode": "multi_select",
+      "valueType": "STRING",
+      "options": {
+        "source": "query",
+        "datasources": [
+          "ds-user-options"
+        ]
+      },
+      "default_values": []
+    },
+    "ROLE_NAME": {
+      "label": "Role",
+      "mode": "multi_select",
+      "valueType": "STRING",
+      "options": {
+        "source": "query",
+        "datasources": [
+          "ds-role-options"
+        ]
+      },
+      "default_values": []
+    },
+    "QUERY_TAG": {
+      "label": "Query tag",
+      "mode": "multi_select",
+      "valueType": "STRING",
+      "options": {
+        "source": "query",
+        "datasources": [
+          "ds-query-tag-options"
+        ]
+      },
+      "default_values": []
+    },
+    "SERVICE_TYPE": {
+      "label": "Service type",
+      "mode": "multi_select",
+      "valueType": "STRING",
+      "options": {
+        "source": "query",
+        "datasources": [
+          "ds-service-type-options"
+        ]
+      },
+      "default_values": []
+    }
+  },
+  "scopes": {},
+  "tabs": [
+    {
+      "order": 0,
+      "tab_id": "overview",
+      "title": "Overview",
+      "tiles": [
+        {
+          "tile_id": "intro",
+          "type": "text",
+          "text": "# Snowflake Cost Observatory\nEstimates at **on-demand list prices** from Snowflake's Credit Consumption Table (effective Dec 18, 2026) for AWS US commercial regions. Choose your edition in the filter bar. AI credits are $2.20 (regional), storage $23/TB-month, and egress $20/TB to another AWS region or $90/TB to another cloud or the internet. Account Usage data can lag by several hours."
+        },
+        {
+          "tile_id": "kpi-total",
+          "type": "chart",
+          "title": "Total estimated cost",
+          "spec": {
+            "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+            "data": {
+              "name": "values"
+            },
+            "usermeta": {
+              "snowflake": {
+                "chartType": "scorecard",
+                "scorecardConfig": {
+                  "format": "decimal",
+                  "decimals": 0,
+                  "abbreviate": false,
+                  "deltaColorMode": "decreasesBetter",
+                  "comparisonMode": "manual",
+                  "comparisonEnabled": true,
+                  "prevColumn": "PRIOR_COST",
+                  "currentColumn": "TOTAL_COST",
+                  "displayFormat": "change",
+                  "sparklineEnabled": true,
+                  "sparklineColorMode": "polarity",
+                  "seriesBucketField": "DS",
+                  "seriesBucketFieldType": "temporal",
+                  "seriesValueField": "DAILY_COST",
+                  "labelEnabled": true,
+                  "labelField": "",
+                  "labelText": "USD, vs prior period"
+                }
+              }
+            }
+          },
+          "datasources": [
+            "ds-kpis"
+          ]
+        },
+        {
+          "tile_id": "kpi-change",
+          "type": "chart",
+          "title": "Vs. prior period",
+          "spec": {
+            "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+            "data": {
+              "name": "values"
+            },
+            "usermeta": {
+              "snowflake": {
+                "chartType": "scorecard",
+                "scorecardConfig": {
+                  "format": "decimal",
+                  "decimals": 1,
+                  "abbreviate": false,
+                  "deltaColorMode": "decreasesBetter",
+                  "comparisonMode": "manual",
+                  "comparisonEnabled": false,
+                  "prevColumn": "PRIOR_COST",
+                  "currentColumn": "CHANGE_PCT",
+                  "displayFormat": "change",
+                  "sparklineEnabled": true,
+                  "sparklineColorMode": "polarity",
+                  "seriesBucketField": "DS",
+                  "seriesBucketFieldType": "temporal",
+                  "seriesValueField": "DAILY_COST",
+                  "labelEnabled": true,
+                  "labelField": "",
+                  "labelText": "% change in cost"
+                }
+              }
+            }
+          },
+          "datasources": [
+            "ds-kpis"
+          ]
+        },
+        {
+          "tile_id": "kpi-top",
+          "type": "chart",
+          "title": "Top cost driver",
+          "spec": {
+            "transform": [
+              {
+                "aggregate": [
+                  {
+                    "op": "max",
+                    "field": "TOP_CATEGORY_COST",
+                    "as": "COST"
+                  }
+                ],
+                "groupby": [
+                  "TOP_CATEGORY"
+                ]
+              }
+            ],
+            "layer": [
+              {
+                "mark": {
+                  "type": "text",
+                  "fontSize": 24,
+                  "fontWeight": "bold",
+                  "dy": -10
+                },
+                "encoding": {
+                  "text": {
+                    "field": "TOP_CATEGORY",
+                    "type": "nominal"
+                  }
+                }
+              },
+              {
+                "mark": {
+                  "type": "text",
+                  "fontSize": 14,
+                  "dy": 16
+                },
+                "encoding": {
+                  "text": {
+                    "field": "COST",
+                    "type": "quantitative",
+                    "format": "$,.0f"
+                  }
+                }
+              }
+            ]
+          },
+          "datasources": [
+            "ds-kpis"
+          ]
+        },
+        {
+          "tile_id": "kpi-credits",
+          "type": "chart",
+          "title": "Compute + AI + replication credits",
+          "spec": {
+            "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+            "data": {
+              "name": "values"
+            },
+            "usermeta": {
+              "snowflake": {
+                "chartType": "scorecard",
+                "scorecardConfig": {
+                  "format": "decimal",
+                  "decimals": 1,
+                  "abbreviate": false,
+                  "deltaColorMode": "decreasesBetter",
+                  "comparisonMode": "manual",
+                  "comparisonEnabled": false,
+                  "prevColumn": "PRIOR_COST",
+                  "currentColumn": "TOTAL_CREDITS",
+                  "displayFormat": "change",
+                  "sparklineEnabled": true,
+                  "sparklineColorMode": "polarity",
+                  "seriesBucketField": "DS",
+                  "seriesBucketFieldType": "temporal",
+                  "seriesValueField": "DAILY_CREDITS",
+                  "labelEnabled": true,
+                  "labelField": "",
+                  "labelText": "Credits"
+                }
+              }
+            }
+          },
+          "datasources": [
+            "ds-kpis"
+          ]
+        },
+        {
+          "tile_id": "cost-by-category",
+          "type": "chart",
+          "title": "Cost by category",
+          "spec": {
+            "mark": {
+              "type": "arc",
+              "innerRadius": 55
+            },
+            "encoding": {
+              "theta": {
+                "field": "COST_USD",
+                "type": "quantitative",
+                "aggregate": "sum",
+                "stack": true
+              },
+              "color": {
+                "field": "CATEGORY",
+                "type": "nominal",
+                "title": "Category",
+                "scale": {
+                  "domain": [
+                    "Compute",
+                    "Storage",
+                    "AI Services",
+                    "Replication",
+                    "Egress",
+                    "Other Serverless"
+                  ],
+                  "range": [
+                    "#29B5E8",
+                    "#1A6E8E",
+                    "#7D44CF",
+                    "#F2A900",
+                    "#E8586C",
+                    "#5C9E31"
+                  ]
+                }
+              },
+              "tooltip": [
+                {
+                  "field": "CATEGORY",
+                  "type": "nominal",
+                  "title": "Category"
+                },
+                {
+                  "field": "COST_USD",
+                  "type": "quantitative",
+                  "aggregate": "sum",
+                  "format": "$,.2f",
+                  "title": "Est. cost"
+                }
+              ]
+            }
+          },
+          "datasources": [
+            "ds-daily"
+          ]
+        },
+        {
+          "tile_id": "cost-trend",
+          "type": "chart",
+          "title": "Daily cost trend by category",
+          "spec": {
+            "mark": {
+              "type": "bar"
+            },
+            "encoding": {
+              "x": {
+                "field": "USAGE_DAY",
+                "type": "temporal",
+                "timeUnit": "yearmonthdate",
+                "title": null
+              },
+              "y": {
+                "field": "COST_USD",
+                "type": "quantitative",
+                "aggregate": "sum",
+                "stack": "zero",
+                "title": "Cost (USD)",
+                "axis": {
+                  "format": "$,.2s"
+                }
+              },
+              "color": {
+                "field": "CATEGORY",
+                "type": "nominal",
+                "title": "Category",
+                "scale": {
+                  "domain": [
+                    "Compute",
+                    "Storage",
+                    "AI Services",
+                    "Replication",
+                    "Egress",
+                    "Other Serverless"
+                  ],
+                  "range": [
+                    "#29B5E8",
+                    "#1A6E8E",
+                    "#7D44CF",
+                    "#F2A900",
+                    "#E8586C",
+                    "#5C9E31"
+                  ]
+                }
+              },
+              "tooltip": [
+                {
+                  "field": "USAGE_DAY",
+                  "type": "temporal",
+                  "format": "%b %d, %Y",
+                  "title": "Date"
+                },
+                {
+                  "field": "CATEGORY",
+                  "type": "nominal",
+                  "title": "Category"
+                },
+                {
+                  "field": "COST_USD",
+                  "type": "quantitative",
+                  "aggregate": "sum",
+                  "format": ",.2f",
+                  "title": "Cost (USD)"
+                }
+              ]
+            }
+          },
+          "datasources": [
+            "ds-daily"
+          ]
+        },
+        {
+          "tile_id": "category-detail",
+          "type": "table",
+          "title": "Category cost detail",
+          "spec": {
+            "columns": [
+              {
+                "field": "USAGE_DAY",
+                "label": "Date"
+              },
+              {
+                "field": "CATEGORY",
+                "label": "Category"
+              },
+              {
+                "field": "UNITS",
+                "label": "Units (credits or TB)"
+              },
+              {
+                "field": "COST_USD",
+                "label": "Est. cost ($)"
+              }
+            ]
+          },
+          "datasources": [
+            "ds-daily"
+          ]
+        }
+      ]
+    },
+    {
+      "order": 1,
+      "tab_id": "services",
+      "title": "Service Types",
+      "tiles": [
+        {
+          "tile_id": "services-pie",
+          "type": "chart",
+          "title": "Cost by service type",
+          "spec": {
+            "mark": {
+              "type": "arc",
+              "innerRadius": 55
+            },
+            "encoding": {
+              "theta": {
+                "field": "COST_USD",
+                "type": "quantitative",
+                "aggregate": "sum",
+                "stack": true
+              },
+              "color": {
+                "field": "SERVICE_TYPE",
+                "type": "nominal",
+                "title": "Service type"
+              },
+              "tooltip": [
+                {
+                  "field": "SERVICE_TYPE",
+                  "type": "nominal",
+                  "title": "Service type"
+                },
+                {
+                  "field": "COST_USD",
+                  "type": "quantitative",
+                  "aggregate": "sum",
+                  "format": "$,.2f",
+                  "title": "Est. cost"
+                }
+              ]
+            }
+          },
+          "datasources": [
+            "ds-service-totals"
+          ]
+        },
+        {
+          "tile_id": "services-trend",
+          "type": "chart",
+          "title": "Daily cost by service type",
+          "spec": {
+            "mark": {
+              "type": "bar"
+            },
+            "encoding": {
+              "x": {
+                "field": "USAGE_DAY",
+                "type": "temporal",
+                "timeUnit": "yearmonthdate",
+                "title": null
+              },
+              "y": {
+                "field": "COST_USD",
+                "type": "quantitative",
+                "aggregate": "sum",
+                "stack": "zero",
+                "title": "Cost (USD)",
+                "axis": {
+                  "format": "$,.2s"
+                }
+              },
+              "color": {
+                "field": "SERVICE_TYPE",
+                "type": "nominal",
+                "title": "Service type"
+              },
+              "tooltip": [
+                {
+                  "field": "USAGE_DAY",
+                  "type": "temporal",
+                  "format": "%b %d, %Y",
+                  "title": "Date"
+                },
+                {
+                  "field": "SERVICE_TYPE",
+                  "type": "nominal",
+                  "title": "Service type"
+                },
+                {
+                  "field": "COST_USD",
+                  "type": "quantitative",
+                  "aggregate": "sum",
+                  "format": ",.2f",
+                  "title": "Cost (USD)"
+                }
+              ]
+            }
+          },
+          "datasources": [
+            "ds-service-daily"
+          ]
+        },
+        {
+          "tile_id": "services-table",
+          "type": "table",
+          "title": "Service type totals",
+          "spec": {
+            "columns": [
+              {
+                "field": "CATEGORY",
+                "label": "Overview category"
+              },
+              {
+                "field": "SERVICE_TYPE",
+                "label": "Service type"
+              },
+              {
+                "field": "CREDITS",
+                "label": "Credits"
+              },
+              {
+                "field": "COST_USD",
+                "label": "Est. cost ($)"
+              }
+            ]
+          },
+          "datasources": [
+            "ds-service-totals"
+          ]
+        },
+        {
+          "tile_id": "services-note",
+          "type": "text",
+          "text": "Each service type belongs to one Overview category, shown in the table. These are account-wide totals, so only the Period, Custom range and Service type filters apply."
+        }
+      ]
+    },
+    {
+      "order": 2,
+      "tab_id": "storage",
+      "title": "Storage",
+      "tiles": [
+        {
+          "tile_id": "storage-pie",
+          "type": "chart",
+          "title": "Storage cost: regular vs Fail-safe",
+          "spec": {
+            "mark": {
+              "type": "arc",
+              "innerRadius": 55
+            },
+            "encoding": {
+              "theta": {
+                "field": "COST_USD",
+                "type": "quantitative",
+                "aggregate": "sum",
+                "stack": true
+              },
+              "color": {
+                "field": "STORAGE_TYPE",
+                "type": "nominal",
+                "title": "Storage type",
+                "scale": {
+                  "domain": [
+                    "Regular",
+                    "Fail-safe"
+                  ],
+                  "range": [
+                    "#1A6E8E",
+                    "#F2A900"
+                  ]
+                }
+              },
+              "tooltip": [
+                {
+                  "field": "STORAGE_TYPE",
+                  "type": "nominal",
+                  "title": "Storage type"
+                },
+                {
+                  "field": "COST_USD",
+                  "type": "quantitative",
+                  "aggregate": "sum",
+                  "format": "$,.2f",
+                  "title": "Est. cost"
+                }
+              ]
+            }
+          },
+          "datasources": [
+            "ds-storage-totals"
+          ]
+        },
+        {
+          "tile_id": "storage-trend",
+          "type": "chart",
+          "title": "Daily storage (TB)",
+          "spec": {
+            "mark": {
+              "type": "bar"
+            },
+            "encoding": {
+              "x": {
+                "field": "USAGE_DAY",
+                "type": "temporal",
+                "timeUnit": "yearmonthdate",
+                "title": null
+              },
+              "y": {
+                "field": "TB",
+                "type": "quantitative",
+                "aggregate": "sum",
+                "stack": "zero",
+                "title": "Storage (TB)",
+                "axis": {
+                  "format": ",.2~f"
+                }
+              },
+              "color": {
+                "field": "STORAGE_TYPE",
+                "type": "nominal",
+                "title": "Storage type",
+                "scale": {
+                  "domain": [
+                    "Regular",
+                    "Fail-safe"
+                  ],
+                  "range": [
+                    "#1A6E8E",
+                    "#F2A900"
+                  ]
+                }
+              },
+              "tooltip": [
+                {
+                  "field": "USAGE_DAY",
+                  "type": "temporal",
+                  "format": "%b %d, %Y",
+                  "title": "Date"
+                },
+                {
+                  "field": "STORAGE_TYPE",
+                  "type": "nominal",
+                  "title": "Storage type"
+                },
+                {
+                  "field": "TB",
+                  "type": "quantitative",
+                  "aggregate": "sum",
+                  "format": ",.2f",
+                  "title": "Storage (TB)"
+                }
+              ]
+            }
+          },
+          "datasources": [
+            "ds-storage-daily"
+          ]
+        },
+        {
+          "tile_id": "storage-table",
+          "type": "table",
+          "title": "Storage totals",
+          "spec": {
+            "columns": [
+              {
+                "field": "STORAGE_TYPE",
+                "label": "Storage type"
+              },
+              {
+                "field": "AVG_TB",
+                "label": "Avg. TB/day"
+              },
+              {
+                "field": "COST_USD",
+                "label": "Est. cost ($)"
+              }
+            ]
+          },
+          "datasources": [
+            "ds-storage-totals"
+          ]
+        },
+        {
+          "tile_id": "storage-note",
+          "type": "text",
+          "text": "Regular is table (including Time Travel) plus stage bytes. Both types use the same per-TB rate."
+        }
+      ]
+    },
+    {
+      "order": 3,
+      "tab_id": "deep-dive",
+      "title": "Deep Dive",
+      "tiles": [
+        {
+          "tile_id": "deep-note",
+          "type": "text",
+          "text": "Choose **Deep dive: view by** in the filter bar. Department is the role name up to the first underscore. Warehouse compute is included only in the Warehouse view; the other views show billed cloud services and AI credits. Users are totaled by user ID and shown under their current name; **(no user ID)** means a name could not be matched."
+        },
+        {
+          "tile_id": "deep-chart",
+          "type": "chart",
+          "title": "Top 20 by estimated cost",
+          "spec": {
+            "transform": [
+              {
+                "filter": "datum.COST_RANK <= 20"
+              },
+              {
+                "fold": [
+                  "COMPUTE_COST",
+                  "CLOUD_COST",
+                  "AI_COST"
+                ],
+                "as": [
+                  "PART",
+                  "PART_COST"
+                ]
+              },
+              {
+                "calculate": "datum.PART === 'COMPUTE_COST' ? 'Compute' : datum.PART === 'CLOUD_COST' ? 'Cloud Services' : 'AI Services'",
+                "as": "SOURCE"
+              }
+            ],
+            "mark": {
+              "type": "bar"
+            },
+            "encoding": {
+              "y": {
+                "field": "DIM_VALUE",
+                "type": "nominal",
+                "title": null,
+                "sort": {
+                  "field": "COST_RANK",
+                  "op": "min",
+                  "order": "ascending"
+                },
+                "axis": {
+                  "labelLimit": 220
+                }
+              },
+              "x": {
+                "field": "PART_COST",
+                "type": "quantitative",
+                "stack": "zero",
+                "title": "Est. cost (USD)",
+                "axis": {
+                  "format": "$,.2s"
+                }
+              },
+              "color": {
+                "field": "SOURCE",
+                "type": "nominal",
+                "title": "Source",
+                "scale": {
+                  "domain": [
+                    "Compute",
+                    "Cloud Services",
+                    "AI Services"
+                  ],
+                  "range": [
+                    "#29B5E8",
+                    "#8A8F98",
+                    "#7D44CF"
+                  ]
+                }
+              },
+              "tooltip": [
+                {
+                  "field": "DIM_VALUE",
+                  "type": "nominal",
+                  "title": "Name"
+                },
+                {
+                  "field": "SOURCE",
+                  "type": "nominal",
+                  "title": "Source"
+                },
+                {
+                  "field": "PART_COST",
+                  "type": "quantitative",
+                  "format": "$,.2f",
+                  "title": "Est. cost"
+                }
+              ]
+            }
+          },
+          "datasources": [
+            "ds-deep-dive"
+          ]
+        },
+        {
+          "tile_id": "deep-table",
+          "type": "table",
+          "title": "Cost breakdown",
+          "spec": {
+            "columns": [
+              {
+                "field": "DIM_VALUE",
+                "label": "Name"
+              },
+              {
+                "field": "DIM_ID",
+                "label": "User ID"
+              },
+              {
+                "field": "CREDITS",
+                "label": "Credits"
+              },
+              {
+                "field": "COST_USD",
+                "label": "Est. cost ($)"
+              }
+            ]
+          },
+          "datasources": [
+            "ds-deep-dive"
+          ]
+        }
+      ]
+    },
+    {
+      "order": 4,
+      "tab_id": "ai",
+      "title": "AI Services",
+      "tiles": [
+        {
+          "tile_id": "ai-function",
+          "type": "chart",
+          "title": "Credits by function",
+          "spec": {
+            "transform": [
+              {
+                "filter": "datum.BREAKDOWN === 'Function'"
+              }
+            ],
+            "mark": {
+              "type": "bar",
+              "color": "#7D44CF"
+            },
+            "encoding": {
+              "y": {
+                "field": "LABEL",
+                "type": "nominal",
+                "sort": "-x",
+                "title": null,
+                "axis": {
+                  "labelLimit": 180
+                }
+              },
+              "x": {
+                "field": "CREDITS",
+                "type": "quantitative",
+                "title": "Credits"
+              },
+              "tooltip": [
+                {
+                  "field": "LABEL",
+                  "type": "nominal",
+                  "title": "Function"
+                },
+                {
+                  "field": "CREDITS",
+                  "type": "quantitative",
+                  "format": ",.4f",
+                  "title": "Credits"
+                }
+              ]
+            }
+          },
+          "datasources": [
+            "ds-ai"
+          ]
+        },
+        {
+          "tile_id": "ai-model",
+          "type": "chart",
+          "title": "Credits by model",
+          "spec": {
+            "transform": [
+              {
+                "filter": "datum.BREAKDOWN === 'Model'"
+              }
+            ],
+            "mark": {
+              "type": "bar",
+              "color": "#7D44CF"
+            },
+            "encoding": {
+              "y": {
+                "field": "LABEL",
+                "type": "nominal",
+                "sort": "-x",
+                "title": null,
+                "axis": {
+                  "labelLimit": 180
+                }
+              },
+              "x": {
+                "field": "CREDITS",
+                "type": "quantitative",
+                "title": "Credits"
+              },
+              "tooltip": [
+                {
+                  "field": "LABEL",
+                  "type": "nominal",
+                  "title": "Model"
+                },
+                {
+                  "field": "CREDITS",
+                  "type": "quantitative",
+                  "format": ",.4f",
+                  "title": "Credits"
+                }
+              ]
+            }
+          },
+          "datasources": [
+            "ds-ai"
+          ]
+        },
+        {
+          "tile_id": "ai-source",
+          "type": "chart",
+          "title": "Credits by source",
+          "spec": {
+            "mark": {
+              "type": "arc",
+              "innerRadius": 55
+            },
+            "encoding": {
+              "theta": {
+                "field": "CREDITS",
+                "type": "quantitative",
+                "aggregate": "sum",
+                "stack": true
+              },
+              "color": {
+                "field": "LABEL",
+                "type": "nominal",
+                "title": "Source"
+              },
+              "tooltip": [
+                {
+                  "field": "LABEL",
+                  "type": "nominal",
+                  "title": "Source"
+                },
+                {
+                  "field": "CREDITS",
+                  "type": "quantitative",
+                  "aggregate": "sum",
+                  "format": ",.2f",
+                  "title": "Credits"
+                }
+              ]
+            },
+            "transform": [
+              {
+                "filter": "datum.BREAKDOWN === 'Source'"
+              }
+            ]
+          },
+          "datasources": [
+            "ds-ai"
+          ]
+        },
+        {
+          "tile_id": "ai-user",
+          "type": "chart",
+          "title": "Top 15 users (attributed usage only)",
+          "spec": {
+            "transform": [
+              {
+                "filter": "datum.BREAKDOWN === 'User'"
+              }
+            ],
+            "mark": {
+              "type": "bar",
+              "color": "#7D44CF"
+            },
+            "encoding": {
+              "y": {
+                "field": "LABEL",
+                "type": "nominal",
+                "sort": "-x",
+                "title": null,
+                "axis": {
+                  "labelLimit": 180
+                }
+              },
+              "x": {
+                "field": "CREDITS",
+                "type": "quantitative",
+                "title": "Credits"
+              },
+              "tooltip": [
+                {
+                  "field": "LABEL",
+                  "type": "nominal",
+                  "title": "User"
+                },
+                {
+                  "field": "CREDITS",
+                  "type": "quantitative",
+                  "format": ",.4f",
+                  "title": "Credits"
+                }
+              ]
+            }
+          },
+          "datasources": [
+            "ds-ai"
+          ]
+        },
+        {
+          "tile_id": "ai-role",
+          "type": "chart",
+          "title": "By role (attributed usage only)",
+          "spec": {
+            "transform": [
+              {
+                "filter": "datum.BREAKDOWN === 'Role'"
+              }
+            ],
+            "mark": {
+              "type": "bar",
+              "color": "#7D44CF"
+            },
+            "encoding": {
+              "y": {
+                "field": "LABEL",
+                "type": "nominal",
+                "sort": "-x",
+                "title": null,
+                "axis": {
+                  "labelLimit": 180
+                }
+              },
+              "x": {
+                "field": "CREDITS",
+                "type": "quantitative",
+                "title": "Credits"
+              },
+              "tooltip": [
+                {
+                  "field": "LABEL",
+                  "type": "nominal",
+                  "title": "Role"
+                },
+                {
+                  "field": "CREDITS",
+                  "type": "quantitative",
+                  "format": ",.4f",
+                  "title": "Credits"
+                }
+              ]
+            }
+          },
+          "datasources": [
+            "ds-ai"
+          ]
+        },
+        {
+          "tile_id": "ai-detail",
+          "type": "table",
+          "title": "Cortex AI detail (latest 1,000 rows)",
+          "spec": {
+            "columns": [
+              {
+                "field": "USAGE_DAY",
+                "label": "Date"
+              },
+              {
+                "field": "SOURCE",
+                "label": "Source"
+              },
+              {
+                "field": "FUNCTION_NAME",
+                "label": "Function"
+              },
+              {
+                "field": "MODEL_NAME",
+                "label": "Model"
+              },
+              {
+                "field": "USER_NAME",
+                "label": "User"
+              },
+              {
+                "field": "USER_ID",
+                "label": "User ID"
+              },
+              {
+                "field": "ROLE_NAME",
+                "label": "Role"
+              },
+              {
+                "field": "WAREHOUSE_NAME",
+                "label": "Warehouse"
+              },
+              {
+                "field": "QUERY_TAG",
+                "label": "Query tag"
+              },
+              {
+                "field": "TOKENS",
+                "label": "Tokens"
+              },
+              {
+                "field": "CREDITS",
+                "label": "Credits"
+              }
+            ]
+          },
+          "datasources": [
+            "ds-ai-detail"
+          ]
+        },
+        {
+          "tile_id": "ai-note",
+          "type": "text",
+          "text": "Snowflake records user, role and query tag for Cortex AI Functions only from Feb 16, 2026. Cortex Search and REST API usage is included in AI Services on the Overview but not in these charts."
+        }
+      ]
+    },
+    {
+      "order": 5,
+      "tab_id": "query-detail",
+      "title": "Query Detail",
+      "tiles": [
+        {
+          "tile_id": "query-table",
+          "type": "table",
+          "title": "Top 1,000 queries by billed cloud services credits",
+          "spec": {
+            "columns": [
+              {
+                "field": "USAGE_DAY",
+                "label": "Date"
+              },
+              {
+                "field": "WAREHOUSE_NAME",
+                "label": "Warehouse"
+              },
+              {
+                "field": "USER_NAME",
+                "label": "User"
+              },
+              {
+                "field": "USER_ID",
+                "label": "User ID"
+              },
+              {
+                "field": "QUERY_TAG",
+                "label": "Query tag"
+              },
+              {
+                "field": "ROLE_NAME",
+                "label": "Role"
+              },
+              {
+                "field": "CLOUD_SERVICES_CREDITS",
+                "label": "Billed cloud services credits"
+              }
+            ]
+          },
+          "datasources": [
+            "ds-query-detail"
+          ]
+        }
+      ]
+    }
+  ],
+  "layout": {
+    "overview": {
+      "meta": {
+        "default": true
+      },
+      "positions": {
+        "intro": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 2
+        },
+        "kpi-total": {
+          "x": 0,
+          "y": 2,
+          "w": 3,
+          "h": 2
+        },
+        "kpi-change": {
+          "x": 3,
+          "y": 2,
+          "w": 3,
+          "h": 2
+        },
+        "kpi-top": {
+          "x": 6,
+          "y": 2,
+          "w": 3,
+          "h": 2
+        },
+        "kpi-credits": {
+          "x": 9,
+          "y": 2,
+          "w": 3,
+          "h": 2
+        },
+        "cost-by-category": {
+          "x": 0,
+          "y": 4,
+          "w": 5,
+          "h": 5
+        },
+        "cost-trend": {
+          "x": 5,
+          "y": 4,
+          "w": 7,
+          "h": 5
+        },
+        "category-detail": {
+          "x": 0,
+          "y": 9,
+          "w": 12,
+          "h": 5
+        }
+      }
+    },
+    "services": {
+      "meta": {},
+      "positions": {
+        "services-pie": {
+          "x": 0,
+          "y": 0,
+          "w": 5,
+          "h": 5
+        },
+        "services-trend": {
+          "x": 5,
+          "y": 0,
+          "w": 7,
+          "h": 5
+        },
+        "services-table": {
+          "x": 0,
+          "y": 5,
+          "w": 12,
+          "h": 5
+        },
+        "services-note": {
+          "x": 0,
+          "y": 10,
+          "w": 12,
+          "h": 1
+        }
+      }
+    },
+    "storage": {
+      "meta": {},
+      "positions": {
+        "storage-pie": {
+          "x": 0,
+          "y": 0,
+          "w": 5,
+          "h": 5
+        },
+        "storage-trend": {
+          "x": 5,
+          "y": 0,
+          "w": 7,
+          "h": 5
+        },
+        "storage-table": {
+          "x": 0,
+          "y": 5,
+          "w": 12,
+          "h": 3
+        },
+        "storage-note": {
+          "x": 0,
+          "y": 8,
+          "w": 12,
+          "h": 1
+        }
+      }
+    },
+    "deep-dive": {
+      "meta": {},
+      "positions": {
+        "deep-note": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 2
+        },
+        "deep-chart": {
+          "x": 0,
+          "y": 2,
+          "w": 7,
+          "h": 7
+        },
+        "deep-table": {
+          "x": 7,
+          "y": 2,
+          "w": 5,
+          "h": 7
+        }
+      }
+    },
+    "ai": {
+      "meta": {},
+      "positions": {
+        "ai-function": {
+          "x": 0,
+          "y": 0,
+          "w": 4,
+          "h": 5
+        },
+        "ai-model": {
+          "x": 4,
+          "y": 0,
+          "w": 4,
+          "h": 5
+        },
+        "ai-source": {
+          "x": 8,
+          "y": 0,
+          "w": 4,
+          "h": 5
+        },
+        "ai-user": {
+          "x": 0,
+          "y": 5,
+          "w": 6,
+          "h": 5
+        },
+        "ai-role": {
+          "x": 6,
+          "y": 5,
+          "w": 6,
+          "h": 5
+        },
+        "ai-detail": {
+          "x": 0,
+          "y": 10,
+          "w": 12,
+          "h": 6
+        },
+        "ai-note": {
+          "x": 0,
+          "y": 16,
+          "w": 12,
+          "h": 1
+        }
+      }
+    },
+    "query-detail": {
+      "meta": {},
+      "positions": {
+        "query-table": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 10
+        }
+      }
+    }
+  },
+  "datasources": {
+    "ds-kpis": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "DS",
+          "type": "DATE"
+        },
+        {
+          "name": "DAILY_COST",
+          "type": "NUMBER"
+        },
+        {
+          "name": "DAILY_CREDITS",
+          "type": "NUMBER"
+        },
+        {
+          "name": "TOTAL_COST",
+          "type": "NUMBER"
+        },
+        {
+          "name": "PRIOR_COST",
+          "type": "NUMBER"
+        },
+        {
+          "name": "CHANGE_PCT",
+          "type": "NUMBER"
+        },
+        {
+          "name": "TOP_CATEGORY",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "TOP_CATEGORY_COST",
+          "type": "NUMBER"
+        },
+        {
+          "name": "TOTAL_CREDITS",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "WITH price_list AS (\n    -- Snowflake Credit Consumption Table 2(a), effective Dec 18, 2026: on-demand, AWS US commercial regions.\n    SELECT 1 AS ORD, 'Business Critical' AS EDITION_NAME, 4.00 AS PLATFORM_PRICE\n    UNION ALL SELECT 2, 'Enterprise', 3.00\n    UNION ALL SELECT 3, 'Standard', 2.00\n    UNION ALL SELECT 4, 'VPS', 6.00\n),\nrates AS (\n    -- Other prices from the same document. Change one with a find-and-replace across the file.\n    SELECT MIN_BY(PLATFORM_PRICE, ORD) AS CREDIT_PRICE,\n        2.20 AS AI_CREDIT_PRICE,            -- Table 2(b), regional routing\n        23.00 AS STORAGE_TB_MONTH_PRICE,    -- Table 3(a)\n        20.00 AS OTHER_REGION_TB_PRICE,     -- Table 4(a), same cloud, different region\n        90.00 AS OTHER_CLOUD_TB_PRICE,      -- Table 4(a), different cloud or internet\n        3.07 AS CONTAINER_TB_PRICE          -- Table 4(a), SPCS and Postgres within the region\n    FROM price_list WHERE {{ filter('EDITION', 'EDITION_NAME') }}\n),\npresets AS (\n    SELECT 1 AS ORD, 'Month to date' AS PERIOD_LABEL, DATE_TRUNC('month', CURRENT_DATE())::DATE AS FIRST_DAY\n    UNION ALL SELECT 2, 'Last 30 days', DATEADD(day, -30, CURRENT_DATE())::DATE\n    UNION ALL SELECT 3, 'Last 90 days', DATEADD(day, -90, CURRENT_DATE())::DATE\n    UNION ALL SELECT 4, 'Last 365 days', DATEADD(day, -365, CURRENT_DATE())::DATE\n),\npreset AS (\n    -- Falls back to month to date if the Period filter is cleared.\n    SELECT MIN_BY(FIRST_DAY, ORD) AS FIRST_DAY FROM presets WHERE {{ filter('PERIOD', 'PERIOD_LABEL') }}\n),\ncustom_range AS (\n    -- An unset filter renders TRUE, so IS_SET is 1 only when a custom range is chosen.\n    SELECT COUNT(*) AS IS_SET FROM (SELECT DATE '1900-01-01' AS D) x WHERE NOT ({{ filter('CUSTOM_RANGE', 'D') }})\n),\ncalendar AS (\n    SELECT DATEADD(day, 1 - N, CURRENT_DATE())::DATE AS D\n    FROM (SELECT ROW_NUMBER() OVER (ORDER BY 1) AS N FROM TABLE(GENERATOR(ROWCOUNT => 366))) g\n),\ndays AS (\n    SELECT D FROM calendar CROSS JOIN preset CROSS JOIN custom_range\n    WHERE {{ filter('CUSTOM_RANGE', 'D') }} AND (IS_SET = 1 OR D >= FIRST_DAY)\n),\nperiod AS (\n    SELECT MIN(D) AS START_DAY, MAX(D) AS END_DAY FROM days\n),\nboth_periods AS (\n    SELECT DATEADD(day, -(DATEDIFF(day, START_DAY, END_DAY) + 1), START_DAY)::DATE AS START_DAY, END_DAY FROM period\n),\nservice_usage AS (\n    SELECT USAGE_DATE AS USAGE_DAY, UPPER(SERVICE_TYPE) AS SERVICE_TYPE, CREDITS_BILLED\n    FROM SNOWFLAKE.ACCOUNT_USAGE.METERING_DAILY_HISTORY JOIN both_periods ON USAGE_DATE BETWEEN START_DAY AND END_DAY\n),\nmetered AS (\n    -- Every service type lands in exactly one category, so nothing is counted twice.\n    SELECT USAGE_DAY, SERVICE_TYPE, CREDITS_BILLED,\n        CASE\n            WHEN SERVICE_TYPE IN ('WAREHOUSE_METERING', 'WAREHOUSE_METERING_READER', 'CLOUD_SERVICES') THEN 'Compute'\n            WHEN SERVICE_TYPE = 'REPLICATION' THEN 'Replication'\n            WHEN STARTSWITH(SERVICE_TYPE, 'AI_') OR STARTSWITH(SERVICE_TYPE, 'CORTEX_') OR STARTSWITH(SERVICE_TYPE, 'SNOWFLAKE_COCO')\n                OR SERVICE_TYPE IN ('SNOWFLAKE_COWORK', 'SNOWFLAKE_INTELLIGENCE', 'BATCH_CORTEX_SEARCH', 'AGENT_CODE_EXECUTION') THEN 'AI Services'\n            ELSE 'Other Serverless'\n        END AS CATEGORY,\n        -- AI_SERVICES (Cortex Analyst) is still billed in platform credits; other AI types use AI credits.\n        CREDITS_BILLED * CASE WHEN CATEGORY = 'AI Services' AND SERVICE_TYPE <> 'AI_SERVICES' THEN AI_CREDIT_PRICE\n            ELSE CREDIT_PRICE END AS COST_USD\n    FROM service_usage CROSS JOIN rates\n),\ntransfers AS (\n    -- Transfers within the region are free, except for container services and Postgres.\n    SELECT START_TIME::DATE AS USAGE_DAY, BYTES_TRANSFERRED::NUMBER / POWER(1024, 4) AS TB,\n        TRANSFER_TYPE IN ('INTERNAL', 'SNOWPARK_CONTAINER_SERVICES') AS IS_CONTAINER,\n        CASE\n            WHEN SOURCE_CLOUD IS DISTINCT FROM TARGET_CLOUD THEN OTHER_CLOUD_TB_PRICE\n            WHEN SOURCE_REGION IS DISTINCT FROM TARGET_REGION THEN OTHER_REGION_TB_PRICE\n            WHEN TRANSFER_TYPE IN ('INTERNAL', 'SNOWPARK_CONTAINER_SERVICES', 'POSTGRES') THEN CONTAINER_TB_PRICE\n            ELSE 0\n        END AS TB_PRICE\n    FROM SNOWFLAKE.ACCOUNT_USAGE.DATA_TRANSFER_HISTORY JOIN both_periods ON START_TIME::DATE BETWEEN START_DAY AND END_DAY CROSS JOIN rates\n),\ncontainer_compute AS (\n    SELECT USAGE_DAY AS COMPUTE_DAY, SUM(COST_USD) AS COMPUTE_COST FROM metered\n    WHERE SERVICE_TYPE = 'SNOWPARK_CONTAINER_SERVICES' GROUP BY 1\n),\negress AS (\n    -- Container services transfer is reduced each day by up to 10% of that day's container compute cost.\n    SELECT USAGE_DAY, SUM(TB) AS TB, SUM(CASE WHEN IS_CONTAINER THEN 0 ELSE TB * TB_PRICE END)\n        + GREATEST(0, SUM(CASE WHEN IS_CONTAINER THEN TB * TB_PRICE ELSE 0 END) - 0.1 * COALESCE(MAX(COMPUTE_COST), 0)) AS COST_USD\n    FROM transfers LEFT JOIN container_compute ON USAGE_DAY = COMPUTE_DAY WHERE TB_PRICE > 0 GROUP BY 1\n),\ndaily AS (\n    SELECT USAGE_DAY, CATEGORY, SUM(CREDITS_BILLED) AS UNITS, SUM(COST_USD) AS COST_USD FROM metered GROUP BY 1, 2\n    UNION ALL\n    SELECT USAGE_DATE, 'Storage', AVG((STORAGE_BYTES + STAGE_BYTES + FAILSAFE_BYTES) / POWER(1024, 4)),\n        AVG((STORAGE_BYTES + STAGE_BYTES + FAILSAFE_BYTES) / POWER(1024, 4) * STORAGE_TB_MONTH_PRICE / 30)\n    FROM SNOWFLAKE.ACCOUNT_USAGE.STORAGE_USAGE JOIN both_periods ON USAGE_DATE BETWEEN START_DAY AND END_DAY CROSS JOIN rates GROUP BY 1\n    UNION ALL\n    SELECT USAGE_DAY, 'Egress', TB, COST_USD FROM egress\n),\ntagged AS (\n    SELECT daily.*, USAGE_DAY >= START_DAY AS IS_CURRENT FROM daily CROSS JOIN period\n),\ntotals AS (\n    SELECT COALESCE(SUM(CASE WHEN IS_CURRENT THEN COST_USD END), 0) AS TOTAL_COST,\n        COALESCE(SUM(CASE WHEN NOT IS_CURRENT THEN COST_USD END), 0) AS PRIOR_COST,\n        COALESCE(SUM(CASE WHEN IS_CURRENT AND CATEGORY IN ('Compute', 'AI Services', 'Replication') THEN UNITS END), 0) AS TOTAL_CREDITS\n    FROM tagged\n),\nby_category AS (\n    SELECT CATEGORY, SUM(COST_USD) AS CATEGORY_COST FROM tagged WHERE IS_CURRENT GROUP BY 1\n),\ntop_category AS (\n    SELECT MAX_BY(CATEGORY, CATEGORY_COST) AS TOP_CATEGORY, MAX(CATEGORY_COST) AS TOP_CATEGORY_COST FROM by_category\n),\nseries AS (\n    SELECT USAGE_DAY AS DS, SUM(COST_USD) AS DAILY_COST,\n        SUM(CASE WHEN CATEGORY IN ('Compute', 'AI Services', 'Replication') THEN UNITS ELSE 0 END) AS DAILY_CREDITS\n    FROM tagged WHERE IS_CURRENT GROUP BY 1\n)\nSELECT DS, DAILY_COST, DAILY_CREDITS, TOTAL_COST, PRIOR_COST,\n    CASE WHEN PRIOR_COST = 0 THEN 0 ELSE (TOTAL_COST - PRIOR_COST) / PRIOR_COST * 100 END AS CHANGE_PCT,\n    TOP_CATEGORY, TOP_CATEGORY_COST, TOTAL_CREDITS\nFROM series CROSS JOIN totals CROSS JOIN top_category\nORDER BY DS",
+      "filter_bindings": [
+        {
+          "filter_id": "PERIOD"
+        },
+        {
+          "filter_id": "CUSTOM_RANGE"
+        },
+        {
+          "filter_id": "EDITION"
+        }
+      ]
+    },
+    "ds-daily": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "USAGE_DAY",
+          "type": "DATE"
+        },
+        {
+          "name": "CATEGORY",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "UNITS",
+          "type": "NUMBER"
+        },
+        {
+          "name": "COST_USD",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "WITH price_list AS (\n    -- Snowflake Credit Consumption Table 2(a), effective Dec 18, 2026: on-demand, AWS US commercial regions.\n    SELECT 1 AS ORD, 'Business Critical' AS EDITION_NAME, 4.00 AS PLATFORM_PRICE\n    UNION ALL SELECT 2, 'Enterprise', 3.00\n    UNION ALL SELECT 3, 'Standard', 2.00\n    UNION ALL SELECT 4, 'VPS', 6.00\n),\nrates AS (\n    -- Other prices from the same document. Change one with a find-and-replace across the file.\n    SELECT MIN_BY(PLATFORM_PRICE, ORD) AS CREDIT_PRICE,\n        2.20 AS AI_CREDIT_PRICE,            -- Table 2(b), regional routing\n        23.00 AS STORAGE_TB_MONTH_PRICE,    -- Table 3(a)\n        20.00 AS OTHER_REGION_TB_PRICE,     -- Table 4(a), same cloud, different region\n        90.00 AS OTHER_CLOUD_TB_PRICE,      -- Table 4(a), different cloud or internet\n        3.07 AS CONTAINER_TB_PRICE          -- Table 4(a), SPCS and Postgres within the region\n    FROM price_list WHERE {{ filter('EDITION', 'EDITION_NAME') }}\n),\npresets AS (\n    SELECT 1 AS ORD, 'Month to date' AS PERIOD_LABEL, DATE_TRUNC('month', CURRENT_DATE())::DATE AS FIRST_DAY\n    UNION ALL SELECT 2, 'Last 30 days', DATEADD(day, -30, CURRENT_DATE())::DATE\n    UNION ALL SELECT 3, 'Last 90 days', DATEADD(day, -90, CURRENT_DATE())::DATE\n    UNION ALL SELECT 4, 'Last 365 days', DATEADD(day, -365, CURRENT_DATE())::DATE\n),\npreset AS (\n    -- Falls back to month to date if the Period filter is cleared.\n    SELECT MIN_BY(FIRST_DAY, ORD) AS FIRST_DAY FROM presets WHERE {{ filter('PERIOD', 'PERIOD_LABEL') }}\n),\ncustom_range AS (\n    -- An unset filter renders TRUE, so IS_SET is 1 only when a custom range is chosen.\n    SELECT COUNT(*) AS IS_SET FROM (SELECT DATE '1900-01-01' AS D) x WHERE NOT ({{ filter('CUSTOM_RANGE', 'D') }})\n),\ncalendar AS (\n    SELECT DATEADD(day, 1 - N, CURRENT_DATE())::DATE AS D\n    FROM (SELECT ROW_NUMBER() OVER (ORDER BY 1) AS N FROM TABLE(GENERATOR(ROWCOUNT => 366))) g\n),\ndays AS (\n    SELECT D FROM calendar CROSS JOIN preset CROSS JOIN custom_range\n    WHERE {{ filter('CUSTOM_RANGE', 'D') }} AND (IS_SET = 1 OR D >= FIRST_DAY)\n),\nperiod AS (\n    SELECT MIN(D) AS START_DAY, MAX(D) AS END_DAY FROM days\n),\nservice_usage AS (\n    SELECT USAGE_DATE AS USAGE_DAY, UPPER(SERVICE_TYPE) AS SERVICE_TYPE, CREDITS_BILLED\n    FROM SNOWFLAKE.ACCOUNT_USAGE.METERING_DAILY_HISTORY JOIN period ON USAGE_DATE BETWEEN START_DAY AND END_DAY\n),\nmetered AS (\n    -- Every service type lands in exactly one category, so nothing is counted twice.\n    SELECT USAGE_DAY, SERVICE_TYPE, CREDITS_BILLED,\n        CASE\n            WHEN SERVICE_TYPE IN ('WAREHOUSE_METERING', 'WAREHOUSE_METERING_READER', 'CLOUD_SERVICES') THEN 'Compute'\n            WHEN SERVICE_TYPE = 'REPLICATION' THEN 'Replication'\n            WHEN STARTSWITH(SERVICE_TYPE, 'AI_') OR STARTSWITH(SERVICE_TYPE, 'CORTEX_') OR STARTSWITH(SERVICE_TYPE, 'SNOWFLAKE_COCO')\n                OR SERVICE_TYPE IN ('SNOWFLAKE_COWORK', 'SNOWFLAKE_INTELLIGENCE', 'BATCH_CORTEX_SEARCH', 'AGENT_CODE_EXECUTION') THEN 'AI Services'\n            ELSE 'Other Serverless'\n        END AS CATEGORY,\n        -- AI_SERVICES (Cortex Analyst) is still billed in platform credits; other AI types use AI credits.\n        CREDITS_BILLED * CASE WHEN CATEGORY = 'AI Services' AND SERVICE_TYPE <> 'AI_SERVICES' THEN AI_CREDIT_PRICE\n            ELSE CREDIT_PRICE END AS COST_USD\n    FROM service_usage CROSS JOIN rates\n),\ntransfers AS (\n    -- Transfers within the region are free, except for container services and Postgres.\n    SELECT START_TIME::DATE AS USAGE_DAY, BYTES_TRANSFERRED::NUMBER / POWER(1024, 4) AS TB,\n        TRANSFER_TYPE IN ('INTERNAL', 'SNOWPARK_CONTAINER_SERVICES') AS IS_CONTAINER,\n        CASE\n            WHEN SOURCE_CLOUD IS DISTINCT FROM TARGET_CLOUD THEN OTHER_CLOUD_TB_PRICE\n            WHEN SOURCE_REGION IS DISTINCT FROM TARGET_REGION THEN OTHER_REGION_TB_PRICE\n            WHEN TRANSFER_TYPE IN ('INTERNAL', 'SNOWPARK_CONTAINER_SERVICES', 'POSTGRES') THEN CONTAINER_TB_PRICE\n            ELSE 0\n        END AS TB_PRICE\n    FROM SNOWFLAKE.ACCOUNT_USAGE.DATA_TRANSFER_HISTORY JOIN period ON START_TIME::DATE BETWEEN START_DAY AND END_DAY CROSS JOIN rates\n),\ncontainer_compute AS (\n    SELECT USAGE_DAY AS COMPUTE_DAY, SUM(COST_USD) AS COMPUTE_COST FROM metered\n    WHERE SERVICE_TYPE = 'SNOWPARK_CONTAINER_SERVICES' GROUP BY 1\n),\negress AS (\n    -- Container services transfer is reduced each day by up to 10% of that day's container compute cost.\n    SELECT USAGE_DAY, SUM(TB) AS TB, SUM(CASE WHEN IS_CONTAINER THEN 0 ELSE TB * TB_PRICE END)\n        + GREATEST(0, SUM(CASE WHEN IS_CONTAINER THEN TB * TB_PRICE ELSE 0 END) - 0.1 * COALESCE(MAX(COMPUTE_COST), 0)) AS COST_USD\n    FROM transfers LEFT JOIN container_compute ON USAGE_DAY = COMPUTE_DAY WHERE TB_PRICE > 0 GROUP BY 1\n),\ndaily AS (\n    SELECT USAGE_DAY, CATEGORY, SUM(CREDITS_BILLED) AS UNITS, SUM(COST_USD) AS COST_USD FROM metered GROUP BY 1, 2\n    UNION ALL\n    SELECT USAGE_DATE, 'Storage', AVG((STORAGE_BYTES + STAGE_BYTES + FAILSAFE_BYTES) / POWER(1024, 4)),\n        AVG((STORAGE_BYTES + STAGE_BYTES + FAILSAFE_BYTES) / POWER(1024, 4) * STORAGE_TB_MONTH_PRICE / 30)\n    FROM SNOWFLAKE.ACCOUNT_USAGE.STORAGE_USAGE JOIN period ON USAGE_DATE BETWEEN START_DAY AND END_DAY CROSS JOIN rates GROUP BY 1\n    UNION ALL\n    SELECT USAGE_DAY, 'Egress', TB, COST_USD FROM egress\n)\nSELECT USAGE_DAY, CATEGORY, ROUND(UNITS, 4) AS UNITS, ROUND(COST_USD, 2) AS COST_USD\nFROM daily\nORDER BY USAGE_DAY, CATEGORY",
+      "filter_bindings": [
+        {
+          "filter_id": "PERIOD"
+        },
+        {
+          "filter_id": "CUSTOM_RANGE"
+        },
+        {
+          "filter_id": "EDITION"
+        }
+      ]
+    },
+    "ds-service-totals": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "CATEGORY",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "SERVICE_TYPE",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "CREDITS",
+          "type": "NUMBER"
+        },
+        {
+          "name": "COST_USD",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "WITH price_list AS (\n    -- Snowflake Credit Consumption Table 2(a), effective Dec 18, 2026: on-demand, AWS US commercial regions.\n    SELECT 1 AS ORD, 'Business Critical' AS EDITION_NAME, 4.00 AS PLATFORM_PRICE\n    UNION ALL SELECT 2, 'Enterprise', 3.00\n    UNION ALL SELECT 3, 'Standard', 2.00\n    UNION ALL SELECT 4, 'VPS', 6.00\n),\nrates AS (\n    -- Other prices from the same document. Change one with a find-and-replace across the file.\n    SELECT MIN_BY(PLATFORM_PRICE, ORD) AS CREDIT_PRICE,\n        2.20 AS AI_CREDIT_PRICE,            -- Table 2(b), regional routing\n        23.00 AS STORAGE_TB_MONTH_PRICE,    -- Table 3(a)\n        20.00 AS OTHER_REGION_TB_PRICE,     -- Table 4(a), same cloud, different region\n        90.00 AS OTHER_CLOUD_TB_PRICE,      -- Table 4(a), different cloud or internet\n        3.07 AS CONTAINER_TB_PRICE          -- Table 4(a), SPCS and Postgres within the region\n    FROM price_list WHERE {{ filter('EDITION', 'EDITION_NAME') }}\n),\npresets AS (\n    SELECT 1 AS ORD, 'Month to date' AS PERIOD_LABEL, DATE_TRUNC('month', CURRENT_DATE())::DATE AS FIRST_DAY\n    UNION ALL SELECT 2, 'Last 30 days', DATEADD(day, -30, CURRENT_DATE())::DATE\n    UNION ALL SELECT 3, 'Last 90 days', DATEADD(day, -90, CURRENT_DATE())::DATE\n    UNION ALL SELECT 4, 'Last 365 days', DATEADD(day, -365, CURRENT_DATE())::DATE\n),\npreset AS (\n    -- Falls back to month to date if the Period filter is cleared.\n    SELECT MIN_BY(FIRST_DAY, ORD) AS FIRST_DAY FROM presets WHERE {{ filter('PERIOD', 'PERIOD_LABEL') }}\n),\ncustom_range AS (\n    -- An unset filter renders TRUE, so IS_SET is 1 only when a custom range is chosen.\n    SELECT COUNT(*) AS IS_SET FROM (SELECT DATE '1900-01-01' AS D) x WHERE NOT ({{ filter('CUSTOM_RANGE', 'D') }})\n),\ncalendar AS (\n    SELECT DATEADD(day, 1 - N, CURRENT_DATE())::DATE AS D\n    FROM (SELECT ROW_NUMBER() OVER (ORDER BY 1) AS N FROM TABLE(GENERATOR(ROWCOUNT => 366))) g\n),\ndays AS (\n    SELECT D FROM calendar CROSS JOIN preset CROSS JOIN custom_range\n    WHERE {{ filter('CUSTOM_RANGE', 'D') }} AND (IS_SET = 1 OR D >= FIRST_DAY)\n),\nperiod AS (\n    SELECT MIN(D) AS START_DAY, MAX(D) AS END_DAY FROM days\n),\nservice_usage AS (\n    SELECT USAGE_DATE AS USAGE_DAY, UPPER(SERVICE_TYPE) AS SERVICE_TYPE, CREDITS_BILLED\n    FROM SNOWFLAKE.ACCOUNT_USAGE.METERING_DAILY_HISTORY JOIN period ON USAGE_DATE BETWEEN START_DAY AND END_DAY\n),\nmetered AS (\n    -- Every service type lands in exactly one category, so nothing is counted twice.\n    SELECT USAGE_DAY, SERVICE_TYPE, CREDITS_BILLED,\n        CASE\n            WHEN SERVICE_TYPE IN ('WAREHOUSE_METERING', 'WAREHOUSE_METERING_READER', 'CLOUD_SERVICES') THEN 'Compute'\n            WHEN SERVICE_TYPE = 'REPLICATION' THEN 'Replication'\n            WHEN STARTSWITH(SERVICE_TYPE, 'AI_') OR STARTSWITH(SERVICE_TYPE, 'CORTEX_') OR STARTSWITH(SERVICE_TYPE, 'SNOWFLAKE_COCO')\n                OR SERVICE_TYPE IN ('SNOWFLAKE_COWORK', 'SNOWFLAKE_INTELLIGENCE', 'BATCH_CORTEX_SEARCH', 'AGENT_CODE_EXECUTION') THEN 'AI Services'\n            ELSE 'Other Serverless'\n        END AS CATEGORY,\n        -- AI_SERVICES (Cortex Analyst) is still billed in platform credits; other AI types use AI credits.\n        CREDITS_BILLED * CASE WHEN CATEGORY = 'AI Services' AND SERVICE_TYPE <> 'AI_SERVICES' THEN AI_CREDIT_PRICE\n            ELSE CREDIT_PRICE END AS COST_USD\n    FROM service_usage CROSS JOIN rates\n)\nSELECT CATEGORY, SERVICE_TYPE, ROUND(SUM(CREDITS_BILLED), 4) AS CREDITS, ROUND(SUM(COST_USD), 2) AS COST_USD\nFROM metered\nWHERE {{ filter('SERVICE_TYPE', 'SERVICE_TYPE') }}\nGROUP BY CATEGORY, SERVICE_TYPE\nORDER BY COST_USD DESC",
+      "filter_bindings": [
+        {
+          "filter_id": "PERIOD"
+        },
+        {
+          "filter_id": "CUSTOM_RANGE"
+        },
+        {
+          "filter_id": "EDITION"
+        },
+        {
+          "filter_id": "SERVICE_TYPE"
+        }
+      ]
+    },
+    "ds-service-daily": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "USAGE_DAY",
+          "type": "DATE"
+        },
+        {
+          "name": "SERVICE_TYPE",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "CREDITS",
+          "type": "NUMBER"
+        },
+        {
+          "name": "COST_USD",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "WITH price_list AS (\n    -- Snowflake Credit Consumption Table 2(a), effective Dec 18, 2026: on-demand, AWS US commercial regions.\n    SELECT 1 AS ORD, 'Business Critical' AS EDITION_NAME, 4.00 AS PLATFORM_PRICE\n    UNION ALL SELECT 2, 'Enterprise', 3.00\n    UNION ALL SELECT 3, 'Standard', 2.00\n    UNION ALL SELECT 4, 'VPS', 6.00\n),\nrates AS (\n    -- Other prices from the same document. Change one with a find-and-replace across the file.\n    SELECT MIN_BY(PLATFORM_PRICE, ORD) AS CREDIT_PRICE,\n        2.20 AS AI_CREDIT_PRICE,            -- Table 2(b), regional routing\n        23.00 AS STORAGE_TB_MONTH_PRICE,    -- Table 3(a)\n        20.00 AS OTHER_REGION_TB_PRICE,     -- Table 4(a), same cloud, different region\n        90.00 AS OTHER_CLOUD_TB_PRICE,      -- Table 4(a), different cloud or internet\n        3.07 AS CONTAINER_TB_PRICE          -- Table 4(a), SPCS and Postgres within the region\n    FROM price_list WHERE {{ filter('EDITION', 'EDITION_NAME') }}\n),\npresets AS (\n    SELECT 1 AS ORD, 'Month to date' AS PERIOD_LABEL, DATE_TRUNC('month', CURRENT_DATE())::DATE AS FIRST_DAY\n    UNION ALL SELECT 2, 'Last 30 days', DATEADD(day, -30, CURRENT_DATE())::DATE\n    UNION ALL SELECT 3, 'Last 90 days', DATEADD(day, -90, CURRENT_DATE())::DATE\n    UNION ALL SELECT 4, 'Last 365 days', DATEADD(day, -365, CURRENT_DATE())::DATE\n),\npreset AS (\n    -- Falls back to month to date if the Period filter is cleared.\n    SELECT MIN_BY(FIRST_DAY, ORD) AS FIRST_DAY FROM presets WHERE {{ filter('PERIOD', 'PERIOD_LABEL') }}\n),\ncustom_range AS (\n    -- An unset filter renders TRUE, so IS_SET is 1 only when a custom range is chosen.\n    SELECT COUNT(*) AS IS_SET FROM (SELECT DATE '1900-01-01' AS D) x WHERE NOT ({{ filter('CUSTOM_RANGE', 'D') }})\n),\ncalendar AS (\n    SELECT DATEADD(day, 1 - N, CURRENT_DATE())::DATE AS D\n    FROM (SELECT ROW_NUMBER() OVER (ORDER BY 1) AS N FROM TABLE(GENERATOR(ROWCOUNT => 366))) g\n),\ndays AS (\n    SELECT D FROM calendar CROSS JOIN preset CROSS JOIN custom_range\n    WHERE {{ filter('CUSTOM_RANGE', 'D') }} AND (IS_SET = 1 OR D >= FIRST_DAY)\n),\nperiod AS (\n    SELECT MIN(D) AS START_DAY, MAX(D) AS END_DAY FROM days\n),\nservice_usage AS (\n    SELECT USAGE_DATE AS USAGE_DAY, UPPER(SERVICE_TYPE) AS SERVICE_TYPE, CREDITS_BILLED\n    FROM SNOWFLAKE.ACCOUNT_USAGE.METERING_DAILY_HISTORY JOIN period ON USAGE_DATE BETWEEN START_DAY AND END_DAY\n),\nmetered AS (\n    -- Every service type lands in exactly one category, so nothing is counted twice.\n    SELECT USAGE_DAY, SERVICE_TYPE, CREDITS_BILLED,\n        CASE\n            WHEN SERVICE_TYPE IN ('WAREHOUSE_METERING', 'WAREHOUSE_METERING_READER', 'CLOUD_SERVICES') THEN 'Compute'\n            WHEN SERVICE_TYPE = 'REPLICATION' THEN 'Replication'\n            WHEN STARTSWITH(SERVICE_TYPE, 'AI_') OR STARTSWITH(SERVICE_TYPE, 'CORTEX_') OR STARTSWITH(SERVICE_TYPE, 'SNOWFLAKE_COCO')\n                OR SERVICE_TYPE IN ('SNOWFLAKE_COWORK', 'SNOWFLAKE_INTELLIGENCE', 'BATCH_CORTEX_SEARCH', 'AGENT_CODE_EXECUTION') THEN 'AI Services'\n            ELSE 'Other Serverless'\n        END AS CATEGORY,\n        -- AI_SERVICES (Cortex Analyst) is still billed in platform credits; other AI types use AI credits.\n        CREDITS_BILLED * CASE WHEN CATEGORY = 'AI Services' AND SERVICE_TYPE <> 'AI_SERVICES' THEN AI_CREDIT_PRICE\n            ELSE CREDIT_PRICE END AS COST_USD\n    FROM service_usage CROSS JOIN rates\n)\nSELECT USAGE_DAY, SERVICE_TYPE, ROUND(SUM(CREDITS_BILLED), 4) AS CREDITS, ROUND(SUM(COST_USD), 2) AS COST_USD\nFROM metered\nWHERE {{ filter('SERVICE_TYPE', 'SERVICE_TYPE') }}\nGROUP BY USAGE_DAY, SERVICE_TYPE\nORDER BY USAGE_DAY, SERVICE_TYPE",
+      "filter_bindings": [
+        {
+          "filter_id": "PERIOD"
+        },
+        {
+          "filter_id": "CUSTOM_RANGE"
+        },
+        {
+          "filter_id": "EDITION"
+        },
+        {
+          "filter_id": "SERVICE_TYPE"
+        }
+      ]
+    },
+    "ds-storage-totals": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "STORAGE_TYPE",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "AVG_TB",
+          "type": "NUMBER"
+        },
+        {
+          "name": "COST_USD",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "WITH price_list AS (\n    -- Snowflake Credit Consumption Table 2(a), effective Dec 18, 2026: on-demand, AWS US commercial regions.\n    SELECT 1 AS ORD, 'Business Critical' AS EDITION_NAME, 4.00 AS PLATFORM_PRICE\n    UNION ALL SELECT 2, 'Enterprise', 3.00\n    UNION ALL SELECT 3, 'Standard', 2.00\n    UNION ALL SELECT 4, 'VPS', 6.00\n),\nrates AS (\n    -- Other prices from the same document. Change one with a find-and-replace across the file.\n    SELECT MIN_BY(PLATFORM_PRICE, ORD) AS CREDIT_PRICE,\n        2.20 AS AI_CREDIT_PRICE,            -- Table 2(b), regional routing\n        23.00 AS STORAGE_TB_MONTH_PRICE,    -- Table 3(a)\n        20.00 AS OTHER_REGION_TB_PRICE,     -- Table 4(a), same cloud, different region\n        90.00 AS OTHER_CLOUD_TB_PRICE,      -- Table 4(a), different cloud or internet\n        3.07 AS CONTAINER_TB_PRICE          -- Table 4(a), SPCS and Postgres within the region\n    FROM price_list WHERE {{ filter('EDITION', 'EDITION_NAME') }}\n),\npresets AS (\n    SELECT 1 AS ORD, 'Month to date' AS PERIOD_LABEL, DATE_TRUNC('month', CURRENT_DATE())::DATE AS FIRST_DAY\n    UNION ALL SELECT 2, 'Last 30 days', DATEADD(day, -30, CURRENT_DATE())::DATE\n    UNION ALL SELECT 3, 'Last 90 days', DATEADD(day, -90, CURRENT_DATE())::DATE\n    UNION ALL SELECT 4, 'Last 365 days', DATEADD(day, -365, CURRENT_DATE())::DATE\n),\npreset AS (\n    -- Falls back to month to date if the Period filter is cleared.\n    SELECT MIN_BY(FIRST_DAY, ORD) AS FIRST_DAY FROM presets WHERE {{ filter('PERIOD', 'PERIOD_LABEL') }}\n),\ncustom_range AS (\n    -- An unset filter renders TRUE, so IS_SET is 1 only when a custom range is chosen.\n    SELECT COUNT(*) AS IS_SET FROM (SELECT DATE '1900-01-01' AS D) x WHERE NOT ({{ filter('CUSTOM_RANGE', 'D') }})\n),\ncalendar AS (\n    SELECT DATEADD(day, 1 - N, CURRENT_DATE())::DATE AS D\n    FROM (SELECT ROW_NUMBER() OVER (ORDER BY 1) AS N FROM TABLE(GENERATOR(ROWCOUNT => 366))) g\n),\ndays AS (\n    SELECT D FROM calendar CROSS JOIN preset CROSS JOIN custom_range\n    WHERE {{ filter('CUSTOM_RANGE', 'D') }} AND (IS_SET = 1 OR D >= FIRST_DAY)\n),\nperiod AS (\n    SELECT MIN(D) AS START_DAY, MAX(D) AS END_DAY FROM days\n),\nstorage AS (\n    SELECT USAGE_DATE AS USAGE_DAY, 'Regular' AS STORAGE_TYPE, (STORAGE_BYTES + STAGE_BYTES) / POWER(1024, 4) AS TB\n    FROM SNOWFLAKE.ACCOUNT_USAGE.STORAGE_USAGE JOIN period ON USAGE_DATE BETWEEN START_DAY AND END_DAY\n    UNION ALL\n    SELECT USAGE_DATE, 'Fail-safe', FAILSAFE_BYTES / POWER(1024, 4)\n    FROM SNOWFLAKE.ACCOUNT_USAGE.STORAGE_USAGE JOIN period ON USAGE_DATE BETWEEN START_DAY AND END_DAY\n)\nSELECT STORAGE_TYPE, ROUND(AVG(TB), 3) AS AVG_TB, ROUND(SUM(TB * STORAGE_TB_MONTH_PRICE / 30), 2) AS COST_USD\nFROM storage CROSS JOIN rates\nGROUP BY 1\nORDER BY COST_USD DESC",
+      "filter_bindings": [
+        {
+          "filter_id": "PERIOD"
+        },
+        {
+          "filter_id": "CUSTOM_RANGE"
+        },
+        {
+          "filter_id": "EDITION"
+        }
+      ]
+    },
+    "ds-storage-daily": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "USAGE_DAY",
+          "type": "DATE"
+        },
+        {
+          "name": "STORAGE_TYPE",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "TB",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "WITH presets AS (\n    SELECT 1 AS ORD, 'Month to date' AS PERIOD_LABEL, DATE_TRUNC('month', CURRENT_DATE())::DATE AS FIRST_DAY\n    UNION ALL SELECT 2, 'Last 30 days', DATEADD(day, -30, CURRENT_DATE())::DATE\n    UNION ALL SELECT 3, 'Last 90 days', DATEADD(day, -90, CURRENT_DATE())::DATE\n    UNION ALL SELECT 4, 'Last 365 days', DATEADD(day, -365, CURRENT_DATE())::DATE\n),\npreset AS (\n    -- Falls back to month to date if the Period filter is cleared.\n    SELECT MIN_BY(FIRST_DAY, ORD) AS FIRST_DAY FROM presets WHERE {{ filter('PERIOD', 'PERIOD_LABEL') }}\n),\ncustom_range AS (\n    -- An unset filter renders TRUE, so IS_SET is 1 only when a custom range is chosen.\n    SELECT COUNT(*) AS IS_SET FROM (SELECT DATE '1900-01-01' AS D) x WHERE NOT ({{ filter('CUSTOM_RANGE', 'D') }})\n),\ncalendar AS (\n    SELECT DATEADD(day, 1 - N, CURRENT_DATE())::DATE AS D\n    FROM (SELECT ROW_NUMBER() OVER (ORDER BY 1) AS N FROM TABLE(GENERATOR(ROWCOUNT => 366))) g\n),\ndays AS (\n    SELECT D FROM calendar CROSS JOIN preset CROSS JOIN custom_range\n    WHERE {{ filter('CUSTOM_RANGE', 'D') }} AND (IS_SET = 1 OR D >= FIRST_DAY)\n),\nperiod AS (\n    SELECT MIN(D) AS START_DAY, MAX(D) AS END_DAY FROM days\n),\nstorage AS (\n    SELECT USAGE_DATE AS USAGE_DAY, 'Regular' AS STORAGE_TYPE, (STORAGE_BYTES + STAGE_BYTES) / POWER(1024, 4) AS TB\n    FROM SNOWFLAKE.ACCOUNT_USAGE.STORAGE_USAGE JOIN period ON USAGE_DATE BETWEEN START_DAY AND END_DAY\n    UNION ALL\n    SELECT USAGE_DATE, 'Fail-safe', FAILSAFE_BYTES / POWER(1024, 4)\n    FROM SNOWFLAKE.ACCOUNT_USAGE.STORAGE_USAGE JOIN period ON USAGE_DATE BETWEEN START_DAY AND END_DAY\n)\nSELECT USAGE_DAY, STORAGE_TYPE, ROUND(TB, 4) AS TB\nFROM storage\nORDER BY 1, 2",
+      "filter_bindings": [
+        {
+          "filter_id": "PERIOD"
+        },
+        {
+          "filter_id": "CUSTOM_RANGE"
+        }
+      ]
+    },
+    "ds-deep-dive": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "DIM_VALUE",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "DIM_ID",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "CREDITS",
+          "type": "NUMBER"
+        },
+        {
+          "name": "COMPUTE_COST",
+          "type": "NUMBER"
+        },
+        {
+          "name": "CLOUD_COST",
+          "type": "NUMBER"
+        },
+        {
+          "name": "AI_COST",
+          "type": "NUMBER"
+        },
+        {
+          "name": "COST_USD",
+          "type": "NUMBER"
+        },
+        {
+          "name": "COST_RANK",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "WITH price_list AS (\n    -- Snowflake Credit Consumption Table 2(a), effective Dec 18, 2026: on-demand, AWS US commercial regions.\n    SELECT 1 AS ORD, 'Business Critical' AS EDITION_NAME, 4.00 AS PLATFORM_PRICE\n    UNION ALL SELECT 2, 'Enterprise', 3.00\n    UNION ALL SELECT 3, 'Standard', 2.00\n    UNION ALL SELECT 4, 'VPS', 6.00\n),\nrates AS (\n    -- Other prices from the same document. Change one with a find-and-replace across the file.\n    SELECT MIN_BY(PLATFORM_PRICE, ORD) AS CREDIT_PRICE,\n        2.20 AS AI_CREDIT_PRICE,            -- Table 2(b), regional routing\n        23.00 AS STORAGE_TB_MONTH_PRICE,    -- Table 3(a)\n        20.00 AS OTHER_REGION_TB_PRICE,     -- Table 4(a), same cloud, different region\n        90.00 AS OTHER_CLOUD_TB_PRICE,      -- Table 4(a), different cloud or internet\n        3.07 AS CONTAINER_TB_PRICE          -- Table 4(a), SPCS and Postgres within the region\n    FROM price_list WHERE {{ filter('EDITION', 'EDITION_NAME') }}\n),\npresets AS (\n    SELECT 1 AS ORD, 'Month to date' AS PERIOD_LABEL, DATE_TRUNC('month', CURRENT_DATE())::DATE AS FIRST_DAY\n    UNION ALL SELECT 2, 'Last 30 days', DATEADD(day, -30, CURRENT_DATE())::DATE\n    UNION ALL SELECT 3, 'Last 90 days', DATEADD(day, -90, CURRENT_DATE())::DATE\n    UNION ALL SELECT 4, 'Last 365 days', DATEADD(day, -365, CURRENT_DATE())::DATE\n),\npreset AS (\n    -- Falls back to month to date if the Period filter is cleared.\n    SELECT MIN_BY(FIRST_DAY, ORD) AS FIRST_DAY FROM presets WHERE {{ filter('PERIOD', 'PERIOD_LABEL') }}\n),\ncustom_range AS (\n    -- An unset filter renders TRUE, so IS_SET is 1 only when a custom range is chosen.\n    SELECT COUNT(*) AS IS_SET FROM (SELECT DATE '1900-01-01' AS D) x WHERE NOT ({{ filter('CUSTOM_RANGE', 'D') }})\n),\ncalendar AS (\n    SELECT DATEADD(day, 1 - N, CURRENT_DATE())::DATE AS D\n    FROM (SELECT ROW_NUMBER() OVER (ORDER BY 1) AS N FROM TABLE(GENERATOR(ROWCOUNT => 366))) g\n),\ndays AS (\n    SELECT D FROM calendar CROSS JOIN preset CROSS JOIN custom_range\n    WHERE {{ filter('CUSTOM_RANGE', 'D') }} AND (IS_SET = 1 OR D >= FIRST_DAY)\n),\nperiod AS (\n    SELECT MIN(D) AS START_DAY, MAX(D) AS END_DAY FROM days\n),\nview_options AS (\n    SELECT 1 AS ORD, 'Warehouse' AS VIEW_LABEL\n    UNION ALL SELECT 2, 'User'\n    UNION ALL SELECT 3, 'Query Tag'\n    UNION ALL SELECT 4, 'Role'\n    UNION ALL SELECT 5, 'Department'\n),\nview_by AS (\n    -- Falls back to Warehouse if the filter is cleared.\n    SELECT MIN_BY(VIEW_LABEL, ORD) AS VIEW_LABEL FROM view_options WHERE {{ filter('VIEW_BY', 'VIEW_LABEL') }}\n),\nuser_rows AS (\n    SELECT USER_ID::VARCHAR AS U_ID, NAME AS U_NAME, CREATED_ON AS U_CREATED,\n        COALESCE(DELETED_ON, '9999-12-31'::TIMESTAMP_LTZ) AS U_END\n    FROM SNOWFLAKE.ACCOUNT_USAGE.USERS\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY USER_ID ORDER BY U_END DESC) = 1\n),\nuser_labels AS (\n    -- Current name for each user ID. Two IDs that have shared a name get the ID added so they stay apart.\n    SELECT U_ID AS LABEL_USER_ID,\n        U_NAME || CASE WHEN COUNT(*) OVER (PARTITION BY U_NAME) > 1 THEN ' (ID ' || U_ID || ')' ELSE '' END AS USER_LABEL\n    FROM user_rows\n),\nrename_text AS (\n    SELECT START_TIME AS R_TIME, REGEXP_SUBSTR(QUERY_TEXT, 'USER[[:space:]]+(IF[[:space:]]+EXISTS[[:space:]]+)?(\"[^\"]+\"|[^[:space:]\"]+)[[:space:]]+RENAME[[:space:]]+TO[[:space:]]', 1, 1, 'ie', 2) AS OLD_RAW,\n        REGEXP_SUBSTR(QUERY_TEXT, '[[:space:]]RENAME[[:space:]]+TO[[:space:]]+(\"[^\"]+\"|[^[:space:]\";]+)', 1, 1, 'ie', 1) AS NEW_RAW\n    FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY JOIN period ON START_TIME::DATE >= START_DAY\n    WHERE (QUERY_TYPE ILIKE '%ALTER%' OR QUERY_TYPE ILIKE '%RENAME%' OR QUERY_TYPE ILIKE '%USER%')\n      AND UPPER(EXECUTION_STATUS) = 'SUCCESS' AND QUERY_TEXT ILIKE 'ALTER%USER%RENAME%TO%'\n),\nrenames AS (\n    SELECT R_TIME,\n        CASE WHEN STARTSWITH(OLD_RAW, '\"') THEN REPLACE(OLD_RAW, '\"', '') ELSE UPPER(OLD_RAW) END AS OLD_NAME,\n        CASE WHEN STARTSWITH(NEW_RAW, '\"') THEN REPLACE(NEW_RAW, '\"', '') ELSE UPPER(NEW_RAW) END AS NEW_NAME\n    FROM rename_text WHERE OLD_RAW IS NOT NULL AND NEW_RAW IS NOT NULL\n),\nrename_next AS (\n    SELECT r.OLD_NAME, r.R_TIME, r.NEW_NAME, MIN(n.R_TIME) AS NEXT_TIME\n    FROM renames r LEFT JOIN renames n ON n.OLD_NAME = r.NEW_NAME AND n.R_TIME > r.R_TIME\n    GROUP BY 1, 2, 3\n),\nrename_final AS (\n    -- Follows a user through up to three renames after this one.\n    SELECT a.OLD_NAME, a.R_TIME, COALESCE(d.NEW_NAME, c.NEW_NAME, b.NEW_NAME, a.NEW_NAME) AS FINAL_NAME,\n        COALESCE(d.R_TIME, c.R_TIME, b.R_TIME, a.R_TIME) AS FINAL_TIME\n    FROM rename_next a\n    LEFT JOIN rename_next b ON b.OLD_NAME = a.NEW_NAME AND b.R_TIME = a.NEXT_TIME\n    LEFT JOIN rename_next c ON c.OLD_NAME = b.NEW_NAME AND c.R_TIME = b.NEXT_TIME\n    LEFT JOIN rename_next d ON d.OLD_NAME = c.NEW_NAME AND d.R_TIME = c.NEXT_TIME\n),\nmanual_renames AS (\n    -- For renames not made in SQL (such as SCIM). Example row: SELECT 'OLD_NAME', '12345', '2026-11-03'::TIMESTAMP_LTZ\n    SELECT NULL::VARCHAR AS M_NAME, NULL::VARCHAR AS M_USER_ID, NULL::TIMESTAMP_LTZ AS M_USED_UNTIL\n),\nname_ends AS (\n    SELECT U_NAME AS T_NAME, U_ID AS T_USER_ID, U_CREATED AS T_CREATED, U_END AS T_END FROM user_rows\n    UNION ALL\n    SELECT OLD_NAME, MIN_BY(U_ID, U_END), MIN_BY(U_CREATED, U_END), R_TIME\n    FROM rename_final JOIN user_rows ON U_NAME = FINAL_NAME AND U_END > FINAL_TIME GROUP BY OLD_NAME, R_TIME\n    UNION ALL\n    SELECT M_NAME, M_USER_ID, U_CREATED, M_USED_UNTIL FROM manual_renames JOIN user_rows ON U_ID = M_USER_ID\n),\nname_holders AS (\n    -- Who held each user name, and when. A reused name belongs to a different user ID in each span.\n    SELECT T_NAME, T_USER_ID, T_END,\n        GREATEST(T_CREATED, COALESCE(LAG(T_END) OVER (PARTITION BY T_NAME ORDER BY T_END), T_CREATED)) AS T_START\n    FROM name_ends\n),\nwarehouse_names AS (\n    SELECT WAREHOUSE_ID::VARCHAR AS NAMED_WAREHOUSE_ID, MAX_BY(WAREHOUSE_NAME, START_TIME) AS NAMED_WAREHOUSE\n    FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY GROUP BY 1\n),\ncortex_raw AS (\n    SELECT START_TIME::DATE AS USAGE_DAY, NULL::TIMESTAMP_LTZ AS USED_AT, WAREHOUSE_ID::VARCHAR AS RAW_WAREHOUSE_ID, NULL AS RAW_WAREHOUSE_NAME,\n        USER_ID::VARCHAR AS RAW_USER_ID, NULL AS RAW_USER_NAME, QUERY_TAG, ROLE_NAMES[0]::VARCHAR AS ROLE_NAME,\n        FUNCTION_NAME, MODEL_NAME, NULL::NUMBER AS TOKENS, CREDITS, 'Cortex AI Functions' AS SOURCE\n    FROM SNOWFLAKE.ACCOUNT_USAGE.CORTEX_AI_FUNCTIONS_USAGE_HISTORY JOIN period ON START_TIME::DATE BETWEEN START_DAY AND END_DAY\n    UNION ALL\n    SELECT START_TIME::DATE, START_TIME::TIMESTAMP_LTZ, NULL, NULL, NULL, USERNAME, NULL, NULL, 'CORTEX_ANALYST', NULL, NULL, CREDITS, 'Cortex Analyst'\n    FROM SNOWFLAKE.ACCOUNT_USAGE.CORTEX_ANALYST_USAGE_HISTORY JOIN period ON START_TIME::DATE BETWEEN START_DAY AND END_DAY\n    UNION ALL\n    SELECT START_TIME::DATE, NULL, NULL, METADATA:sql_query_warehouses[0]::VARCHAR, USER_ID::VARCHAR, USER_NAME,\n        NULL, METADATA:role_name::VARCHAR, 'CORTEX_AGENT', NULL, TOKENS, TOKEN_CREDITS, 'Cortex Agents'\n    FROM SNOWFLAKE.ACCOUNT_USAGE.CORTEX_AGENT_USAGE_HISTORY JOIN period ON START_TIME::DATE BETWEEN START_DAY AND END_DAY\n    UNION ALL\n    SELECT START_TIME::DATE, NULL, NULL, METADATA:sql_query_warehouses[0]::VARCHAR, USER_ID::VARCHAR, USER_NAME,\n        NULL, METADATA:role_name::VARCHAR, 'SNOWFLAKE_COWORK', NULL, TOKENS, TOKEN_CREDITS, 'CoWork'\n    FROM SNOWFLAKE.ACCOUNT_USAGE.SNOWFLAKE_COWORK_USAGE_HISTORY JOIN period ON START_TIME::DATE BETWEEN START_DAY AND END_DAY\n    UNION ALL\n    SELECT USAGE_TIME::DATE, NULL, NULL, NULL, USER_ID::VARCHAR, USER_NAME, NULL, METADATA:role_name::VARCHAR,\n        'Cortex Code (CLI)', NULL, TOKENS, TOKEN_CREDITS, 'Cortex Code (CLI)'\n    FROM SNOWFLAKE.ACCOUNT_USAGE.CORTEX_CODE_CLI_USAGE_HISTORY JOIN period ON USAGE_TIME::DATE BETWEEN START_DAY AND END_DAY\n    UNION ALL\n    SELECT USAGE_TIME::DATE, NULL, NULL, NULL, USER_ID::VARCHAR, USER_NAME, NULL, METADATA:role_name::VARCHAR,\n        'Cortex Code (Snowsight)', NULL, TOKENS, TOKEN_CREDITS, 'Cortex Code (Snowsight)'\n    FROM SNOWFLAKE.ACCOUNT_USAGE.CORTEX_CODE_SNOWSIGHT_USAGE_HISTORY JOIN period ON USAGE_TIME::DATE BETWEEN START_DAY AND END_DAY\n    UNION ALL\n    SELECT USAGE_TIME::DATE, NULL, NULL, NULL, USER_ID::VARCHAR, USER_NAME, NULL, METADATA:role_name::VARCHAR,\n        'Cortex Code (Desktop)', NULL, TOKENS, TOKEN_CREDITS, 'Cortex Code (Desktop)'\n    FROM SNOWFLAKE.ACCOUNT_USAGE.CORTEX_CODE_DESKTOP_USAGE_HISTORY JOIN period ON USAGE_TIME::DATE BETWEEN START_DAY AND END_DAY\n),\ncortex AS (\n    -- Every source except Cortex Analyst records the user ID. Left joins keep usage that can't be matched.\n    SELECT USAGE_DAY, COALESCE(NAMED_WAREHOUSE, RAW_WAREHOUSE_NAME, RAW_WAREHOUSE_ID) AS WAREHOUSE_NAME,\n        COALESCE(RAW_USER_ID, T_USER_ID) AS USER_ID,\n        COALESCE(USER_LABEL, 'User ID ' || RAW_USER_ID, RAW_USER_NAME || ' (no user ID)') AS USER_NAME,\n        QUERY_TAG, ROLE_NAME, FUNCTION_NAME, MODEL_NAME, TOKENS, CREDITS, SOURCE\n    FROM cortex_raw\n    LEFT JOIN name_holders ON RAW_USER_ID IS NULL AND RAW_USER_NAME = T_NAME AND USED_AT >= T_START AND USED_AT < T_END\n    LEFT JOIN user_labels ON COALESCE(RAW_USER_ID, T_USER_ID) = LABEL_USER_ID\n    LEFT JOIN warehouse_names ON RAW_WAREHOUSE_ID = NAMED_WAREHOUSE_ID\n),\ncloud_share AS (\n    -- Cloud services are free up to 10% of the day's warehouse credits; this is the share actually billed.\n    SELECT USAGE_DATE AS SHARE_DAY, GREATEST(0, 1 + DIV0(SUM(CREDITS_ADJUSTMENT_CLOUD_SERVICES), SUM(CREDITS_USED_CLOUD_SERVICES))) AS BILLED_SHARE\n    FROM SNOWFLAKE.ACCOUNT_USAGE.METERING_DAILY_HISTORY WHERE SERVICE_TYPE IN ('WAREHOUSE_METERING', 'CLOUD_SERVICES') GROUP BY 1\n),\nquery_usage AS (\n    SELECT D AS USAGE_DAY, COALESCE(NAMED_WAREHOUSE, q.WAREHOUSE_NAME) AS WAREHOUSE_NAME, T_USER_ID AS USER_ID,\n        COALESCE(USER_LABEL, q.USER_NAME || ' (no user ID)') AS USER_NAME, q.QUERY_TAG, q.ROLE_NAME,\n        q.CREDITS_USED_CLOUD_SERVICES * COALESCE(BILLED_SHARE, 1) AS CLOUD_CREDITS\n    FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY q\n    JOIN days ON q.START_TIME::DATE = D\n    LEFT JOIN name_holders ON q.USER_NAME = T_NAME AND q.START_TIME >= T_START AND q.START_TIME < T_END\n    LEFT JOIN user_labels ON T_USER_ID = LABEL_USER_ID\n    LEFT JOIN warehouse_names ON q.WAREHOUSE_ID::VARCHAR = NAMED_WAREHOUSE_ID\n    LEFT JOIN cloud_share ON SHARE_DAY = D\n    WHERE {{ filter('CUSTOM_RANGE', 'TO_DATE(START_TIME)') }}\n),\nparts AS (\n    -- CREDITS_USED_COMPUTE leaves out cloud services, which the query_usage branch adds once.\n    SELECT COALESCE(NAMED_WAREHOUSE, w.WAREHOUSE_NAME) AS WAREHOUSE_NAME, NULL AS USER_ID, NULL AS USER_NAME, NULL AS QUERY_TAG, NULL AS ROLE_NAME,\n        CREDITS_USED_COMPUTE AS COMPUTE_CREDITS, 0 AS CLOUD_CREDITS, 0 AS AI_CREDITS, 0 AS AI_COST_USD\n    FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY w JOIN period ON START_TIME::DATE BETWEEN START_DAY AND END_DAY CROSS JOIN view_by\n    LEFT JOIN warehouse_names ON w.WAREHOUSE_ID::VARCHAR = NAMED_WAREHOUSE_ID\n    WHERE VIEW_LABEL = 'Warehouse' AND w.WAREHOUSE_ID > 0\n    UNION ALL\n    SELECT WAREHOUSE_NAME, USER_ID, USER_NAME, QUERY_TAG, ROLE_NAME, 0, CLOUD_CREDITS, 0, 0\n    FROM query_usage\n    WHERE {{ filter('USER_NAME', 'USER_NAME') }} AND {{ filter('ROLE_NAME', 'ROLE_NAME') }} AND {{ filter('QUERY_TAG', 'QUERY_TAG') }}\n    UNION ALL\n    SELECT WAREHOUSE_NAME, USER_ID, USER_NAME, QUERY_TAG, ROLE_NAME, 0, 0, CREDITS,\n        CREDITS * CASE WHEN SOURCE = 'Cortex Analyst' THEN CREDIT_PRICE ELSE AI_CREDIT_PRICE END\n    FROM cortex CROSS JOIN rates\n    WHERE {{ filter('USER_NAME', 'USER_NAME') }} AND {{ filter('ROLE_NAME', 'ROLE_NAME') }} AND {{ filter('QUERY_TAG', 'QUERY_TAG') }}\n),\nlabeled AS (\n    SELECT CASE WHEN VIEW_LABEL = 'User' THEN USER_ID END AS DIM_ID,\n        CASE VIEW_LABEL\n            WHEN 'Warehouse' THEN WAREHOUSE_NAME\n            WHEN 'User' THEN COALESCE(USER_NAME, '(unattributed)')\n            WHEN 'Query Tag' THEN COALESCE(QUERY_TAG, '(untagged)')\n            WHEN 'Role' THEN COALESCE(ROLE_NAME, '(no role)')\n            ELSE SPLIT_PART(COALESCE(ROLE_NAME, '(no role)'), '_', 1)\n        END AS DIM_VALUE,\n        COMPUTE_CREDITS, CLOUD_CREDITS, AI_CREDITS, AI_COST_USD\n    FROM parts CROSS JOIN view_by\n    WHERE {{ filter('WAREHOUSE', 'WAREHOUSE_NAME') }}\n)\nSELECT DIM_VALUE, DIM_ID,\n    ROUND(SUM(COMPUTE_CREDITS + CLOUD_CREDITS + AI_CREDITS), 4) AS CREDITS,\n    ROUND(SUM(COMPUTE_CREDITS * CREDIT_PRICE), 2) AS COMPUTE_COST,\n    ROUND(SUM(CLOUD_CREDITS * CREDIT_PRICE), 2) AS CLOUD_COST,\n    ROUND(SUM(AI_COST_USD), 2) AS AI_COST,\n    ROUND(SUM((COMPUTE_CREDITS + CLOUD_CREDITS) * CREDIT_PRICE + AI_COST_USD), 2) AS COST_USD,\n    ROW_NUMBER() OVER (ORDER BY SUM((COMPUTE_CREDITS + CLOUD_CREDITS) * CREDIT_PRICE + AI_COST_USD) DESC) AS COST_RANK\nFROM labeled CROSS JOIN rates\nWHERE DIM_VALUE IS NOT NULL\nGROUP BY DIM_VALUE, DIM_ID\nORDER BY COST_RANK\nLIMIT 1000",
+      "filter_bindings": [
+        {
+          "filter_id": "PERIOD"
+        },
+        {
+          "filter_id": "CUSTOM_RANGE"
+        },
+        {
+          "filter_id": "EDITION"
+        },
+        {
+          "filter_id": "VIEW_BY"
+        },
+        {
+          "filter_id": "WAREHOUSE"
+        },
+        {
+          "filter_id": "QUERY_TAG"
+        },
+        {
+          "filter_id": "USER_NAME"
+        },
+        {
+          "filter_id": "ROLE_NAME"
+        }
+      ]
+    },
+    "ds-ai": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "BREAKDOWN",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "LABEL",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "CREDITS",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "WITH presets AS (\n    SELECT 1 AS ORD, 'Month to date' AS PERIOD_LABEL, DATE_TRUNC('month', CURRENT_DATE())::DATE AS FIRST_DAY\n    UNION ALL SELECT 2, 'Last 30 days', DATEADD(day, -30, CURRENT_DATE())::DATE\n    UNION ALL SELECT 3, 'Last 90 days', DATEADD(day, -90, CURRENT_DATE())::DATE\n    UNION ALL SELECT 4, 'Last 365 days', DATEADD(day, -365, CURRENT_DATE())::DATE\n),\npreset AS (\n    -- Falls back to month to date if the Period filter is cleared.\n    SELECT MIN_BY(FIRST_DAY, ORD) AS FIRST_DAY FROM presets WHERE {{ filter('PERIOD', 'PERIOD_LABEL') }}\n),\ncustom_range AS (\n    -- An unset filter renders TRUE, so IS_SET is 1 only when a custom range is chosen.\n    SELECT COUNT(*) AS IS_SET FROM (SELECT DATE '1900-01-01' AS D) x WHERE NOT ({{ filter('CUSTOM_RANGE', 'D') }})\n),\ncalendar AS (\n    SELECT DATEADD(day, 1 - N, CURRENT_DATE())::DATE AS D\n    FROM (SELECT ROW_NUMBER() OVER (ORDER BY 1) AS N FROM TABLE(GENERATOR(ROWCOUNT => 366))) g\n),\ndays AS (\n    SELECT D FROM calendar CROSS JOIN preset CROSS JOIN custom_range\n    WHERE {{ filter('CUSTOM_RANGE', 'D') }} AND (IS_SET = 1 OR D >= FIRST_DAY)\n),\nperiod AS (\n    SELECT MIN(D) AS START_DAY, MAX(D) AS END_DAY FROM days\n),\nview_options AS (\n    SELECT 1 AS ORD, 'Warehouse' AS VIEW_LABEL\n    UNION ALL SELECT 2, 'User'\n    UNION ALL SELECT 3, 'Query Tag'\n    UNION ALL SELECT 4, 'Role'\n    UNION ALL SELECT 5, 'Department'\n),\nview_by AS (\n    -- Falls back to Warehouse if the filter is cleared.\n    SELECT MIN_BY(VIEW_LABEL, ORD) AS VIEW_LABEL FROM view_options WHERE {{ filter('VIEW_BY', 'VIEW_LABEL') }}\n),\nuser_rows AS (\n    SELECT USER_ID::VARCHAR AS U_ID, NAME AS U_NAME, CREATED_ON AS U_CREATED,\n        COALESCE(DELETED_ON, '9999-12-31'::TIMESTAMP_LTZ) AS U_END\n    FROM SNOWFLAKE.ACCOUNT_USAGE.USERS\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY USER_ID ORDER BY U_END DESC) = 1\n),\nuser_labels AS (\n    -- Current name for each user ID. Two IDs that have shared a name get the ID added so they stay apart.\n    SELECT U_ID AS LABEL_USER_ID,\n        U_NAME || CASE WHEN COUNT(*) OVER (PARTITION BY U_NAME) > 1 THEN ' (ID ' || U_ID || ')' ELSE '' END AS USER_LABEL\n    FROM user_rows\n),\nrename_text AS (\n    SELECT START_TIME AS R_TIME, REGEXP_SUBSTR(QUERY_TEXT, 'USER[[:space:]]+(IF[[:space:]]+EXISTS[[:space:]]+)?(\"[^\"]+\"|[^[:space:]\"]+)[[:space:]]+RENAME[[:space:]]+TO[[:space:]]', 1, 1, 'ie', 2) AS OLD_RAW,\n        REGEXP_SUBSTR(QUERY_TEXT, '[[:space:]]RENAME[[:space:]]+TO[[:space:]]+(\"[^\"]+\"|[^[:space:]\";]+)', 1, 1, 'ie', 1) AS NEW_RAW\n    FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY JOIN period ON START_TIME::DATE >= START_DAY\n    WHERE (QUERY_TYPE ILIKE '%ALTER%' OR QUERY_TYPE ILIKE '%RENAME%' OR QUERY_TYPE ILIKE '%USER%')\n      AND UPPER(EXECUTION_STATUS) = 'SUCCESS' AND QUERY_TEXT ILIKE 'ALTER%USER%RENAME%TO%'\n),\nrenames AS (\n    SELECT R_TIME,\n        CASE WHEN STARTSWITH(OLD_RAW, '\"') THEN REPLACE(OLD_RAW, '\"', '') ELSE UPPER(OLD_RAW) END AS OLD_NAME,\n        CASE WHEN STARTSWITH(NEW_RAW, '\"') THEN REPLACE(NEW_RAW, '\"', '') ELSE UPPER(NEW_RAW) END AS NEW_NAME\n    FROM rename_text WHERE OLD_RAW IS NOT NULL AND NEW_RAW IS NOT NULL\n),\nrename_next AS (\n    SELECT r.OLD_NAME, r.R_TIME, r.NEW_NAME, MIN(n.R_TIME) AS NEXT_TIME\n    FROM renames r LEFT JOIN renames n ON n.OLD_NAME = r.NEW_NAME AND n.R_TIME > r.R_TIME\n    GROUP BY 1, 2, 3\n),\nrename_final AS (\n    -- Follows a user through up to three renames after this one.\n    SELECT a.OLD_NAME, a.R_TIME, COALESCE(d.NEW_NAME, c.NEW_NAME, b.NEW_NAME, a.NEW_NAME) AS FINAL_NAME,\n        COALESCE(d.R_TIME, c.R_TIME, b.R_TIME, a.R_TIME) AS FINAL_TIME\n    FROM rename_next a\n    LEFT JOIN rename_next b ON b.OLD_NAME = a.NEW_NAME AND b.R_TIME = a.NEXT_TIME\n    LEFT JOIN rename_next c ON c.OLD_NAME = b.NEW_NAME AND c.R_TIME = b.NEXT_TIME\n    LEFT JOIN rename_next d ON d.OLD_NAME = c.NEW_NAME AND d.R_TIME = c.NEXT_TIME\n),\nmanual_renames AS (\n    -- For renames not made in SQL (such as SCIM). Example row: SELECT 'OLD_NAME', '12345', '2026-11-03'::TIMESTAMP_LTZ\n    SELECT NULL::VARCHAR AS M_NAME, NULL::VARCHAR AS M_USER_ID, NULL::TIMESTAMP_LTZ AS M_USED_UNTIL\n),\nname_ends AS (\n    SELECT U_NAME AS T_NAME, U_ID AS T_USER_ID, U_CREATED AS T_CREATED, U_END AS T_END FROM user_rows\n    UNION ALL\n    SELECT OLD_NAME, MIN_BY(U_ID, U_END), MIN_BY(U_CREATED, U_END), R_TIME\n    FROM rename_final JOIN user_rows ON U_NAME = FINAL_NAME AND U_END > FINAL_TIME GROUP BY OLD_NAME, R_TIME\n    UNION ALL\n    SELECT M_NAME, M_USER_ID, U_CREATED, M_USED_UNTIL FROM manual_renames JOIN user_rows ON U_ID = M_USER_ID\n),\nname_holders AS (\n    -- Who held each user name, and when. A reused name belongs to a different user ID in each span.\n    SELECT T_NAME, T_USER_ID, T_END,\n        GREATEST(T_CREATED, COALESCE(LAG(T_END) OVER (PARTITION BY T_NAME ORDER BY T_END), T_CREATED)) AS T_START\n    FROM name_ends\n),\nwarehouse_names AS (\n    SELECT WAREHOUSE_ID::VARCHAR AS NAMED_WAREHOUSE_ID, MAX_BY(WAREHOUSE_NAME, START_TIME) AS NAMED_WAREHOUSE\n    FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY GROUP BY 1\n),\ncortex_raw AS (\n    SELECT START_TIME::DATE AS USAGE_DAY, NULL::TIMESTAMP_LTZ AS USED_AT, WAREHOUSE_ID::VARCHAR AS RAW_WAREHOUSE_ID, NULL AS RAW_WAREHOUSE_NAME,\n        USER_ID::VARCHAR AS RAW_USER_ID, NULL AS RAW_USER_NAME, QUERY_TAG, ROLE_NAMES[0]::VARCHAR AS ROLE_NAME,\n        FUNCTION_NAME, MODEL_NAME, NULL::NUMBER AS TOKENS, CREDITS, 'Cortex AI Functions' AS SOURCE\n    FROM SNOWFLAKE.ACCOUNT_USAGE.CORTEX_AI_FUNCTIONS_USAGE_HISTORY JOIN period ON START_TIME::DATE BETWEEN START_DAY AND END_DAY\n    UNION ALL\n    SELECT START_TIME::DATE, START_TIME::TIMESTAMP_LTZ, NULL, NULL, NULL, USERNAME, NULL, NULL, 'CORTEX_ANALYST', NULL, NULL, CREDITS, 'Cortex Analyst'\n    FROM SNOWFLAKE.ACCOUNT_USAGE.CORTEX_ANALYST_USAGE_HISTORY JOIN period ON START_TIME::DATE BETWEEN START_DAY AND END_DAY\n    UNION ALL\n    SELECT START_TIME::DATE, NULL, NULL, METADATA:sql_query_warehouses[0]::VARCHAR, USER_ID::VARCHAR, USER_NAME,\n        NULL, METADATA:role_name::VARCHAR, 'CORTEX_AGENT', NULL, TOKENS, TOKEN_CREDITS, 'Cortex Agents'\n    FROM SNOWFLAKE.ACCOUNT_USAGE.CORTEX_AGENT_USAGE_HISTORY JOIN period ON START_TIME::DATE BETWEEN START_DAY AND END_DAY\n    UNION ALL\n    SELECT START_TIME::DATE, NULL, NULL, METADATA:sql_query_warehouses[0]::VARCHAR, USER_ID::VARCHAR, USER_NAME,\n        NULL, METADATA:role_name::VARCHAR, 'SNOWFLAKE_COWORK', NULL, TOKENS, TOKEN_CREDITS, 'CoWork'\n    FROM SNOWFLAKE.ACCOUNT_USAGE.SNOWFLAKE_COWORK_USAGE_HISTORY JOIN period ON START_TIME::DATE BETWEEN START_DAY AND END_DAY\n    UNION ALL\n    SELECT USAGE_TIME::DATE, NULL, NULL, NULL, USER_ID::VARCHAR, USER_NAME, NULL, METADATA:role_name::VARCHAR,\n        'Cortex Code (CLI)', NULL, TOKENS, TOKEN_CREDITS, 'Cortex Code (CLI)'\n    FROM SNOWFLAKE.ACCOUNT_USAGE.CORTEX_CODE_CLI_USAGE_HISTORY JOIN period ON USAGE_TIME::DATE BETWEEN START_DAY AND END_DAY\n    UNION ALL\n    SELECT USAGE_TIME::DATE, NULL, NULL, NULL, USER_ID::VARCHAR, USER_NAME, NULL, METADATA:role_name::VARCHAR,\n        'Cortex Code (Snowsight)', NULL, TOKENS, TOKEN_CREDITS, 'Cortex Code (Snowsight)'\n    FROM SNOWFLAKE.ACCOUNT_USAGE.CORTEX_CODE_SNOWSIGHT_USAGE_HISTORY JOIN period ON USAGE_TIME::DATE BETWEEN START_DAY AND END_DAY\n    UNION ALL\n    SELECT USAGE_TIME::DATE, NULL, NULL, NULL, USER_ID::VARCHAR, USER_NAME, NULL, METADATA:role_name::VARCHAR,\n        'Cortex Code (Desktop)', NULL, TOKENS, TOKEN_CREDITS, 'Cortex Code (Desktop)'\n    FROM SNOWFLAKE.ACCOUNT_USAGE.CORTEX_CODE_DESKTOP_USAGE_HISTORY JOIN period ON USAGE_TIME::DATE BETWEEN START_DAY AND END_DAY\n),\ncortex AS (\n    -- Every source except Cortex Analyst records the user ID. Left joins keep usage that can't be matched.\n    SELECT USAGE_DAY, COALESCE(NAMED_WAREHOUSE, RAW_WAREHOUSE_NAME, RAW_WAREHOUSE_ID) AS WAREHOUSE_NAME,\n        COALESCE(RAW_USER_ID, T_USER_ID) AS USER_ID,\n        COALESCE(USER_LABEL, 'User ID ' || RAW_USER_ID, RAW_USER_NAME || ' (no user ID)') AS USER_NAME,\n        QUERY_TAG, ROLE_NAME, FUNCTION_NAME, MODEL_NAME, TOKENS, CREDITS, SOURCE\n    FROM cortex_raw\n    LEFT JOIN name_holders ON RAW_USER_ID IS NULL AND RAW_USER_NAME = T_NAME AND USED_AT >= T_START AND USED_AT < T_END\n    LEFT JOIN user_labels ON COALESCE(RAW_USER_ID, T_USER_ID) = LABEL_USER_ID\n    LEFT JOIN warehouse_names ON RAW_WAREHOUSE_ID = NAMED_WAREHOUSE_ID\n),\nusage AS (\n    SELECT * FROM cortex\n    WHERE {{ filter('WAREHOUSE', 'WAREHOUSE_NAME') }}\n      AND {{ filter('QUERY_TAG', 'QUERY_TAG') }}\n      AND {{ filter('USER_NAME', 'USER_NAME') }}\n      AND {{ filter('ROLE_NAME', 'ROLE_NAME') }}\n),\nbreakdowns AS (\n    SELECT 'Function' AS BREAKDOWN, FUNCTION_NAME AS LABEL, SUM(CREDITS) AS CREDITS FROM usage GROUP BY 2\n    UNION ALL\n    SELECT 'Model', COALESCE(MODEL_NAME, '(n/a)'), SUM(CREDITS) FROM usage GROUP BY 2\n    UNION ALL\n    SELECT 'Source', SOURCE, SUM(CREDITS) FROM usage GROUP BY 2\n    UNION ALL\n    SELECT 'User', USER_NAME, SUM(CREDITS) FROM usage WHERE USER_NAME IS NOT NULL GROUP BY 2\n    UNION ALL\n    -- Rolls up to the role prefix when \"View by\" is Department.\n    SELECT 'Role', CASE WHEN VIEW_LABEL = 'Department' THEN SPLIT_PART(COALESCE(ROLE_NAME, '(no role)'), '_', 1)\n        ELSE COALESCE(ROLE_NAME, '(no role)') END, SUM(CREDITS)\n    FROM usage CROSS JOIN view_by WHERE USER_NAME IS NOT NULL GROUP BY 2\n),\nranked AS (\n    SELECT breakdowns.*, ROW_NUMBER() OVER (PARTITION BY BREAKDOWN ORDER BY CREDITS DESC) AS CREDIT_RANK FROM breakdowns\n)\nSELECT BREAKDOWN, LABEL, ROUND(CREDITS, 4) AS CREDITS\nFROM ranked\nWHERE BREAKDOWN <> 'User' OR CREDIT_RANK <= 15\nORDER BY BREAKDOWN, CREDIT_RANK",
+      "filter_bindings": [
+        {
+          "filter_id": "PERIOD"
+        },
+        {
+          "filter_id": "CUSTOM_RANGE"
+        },
+        {
+          "filter_id": "VIEW_BY"
+        },
+        {
+          "filter_id": "WAREHOUSE"
+        },
+        {
+          "filter_id": "QUERY_TAG"
+        },
+        {
+          "filter_id": "USER_NAME"
+        },
+        {
+          "filter_id": "ROLE_NAME"
+        }
+      ]
+    },
+    "ds-ai-detail": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "USAGE_DAY",
+          "type": "DATE"
+        },
+        {
+          "name": "SOURCE",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "FUNCTION_NAME",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "MODEL_NAME",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "USER_NAME",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "USER_ID",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "ROLE_NAME",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "WAREHOUSE_NAME",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "QUERY_TAG",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "TOKENS",
+          "type": "NUMBER"
+        },
+        {
+          "name": "CREDITS",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "WITH presets AS (\n    SELECT 1 AS ORD, 'Month to date' AS PERIOD_LABEL, DATE_TRUNC('month', CURRENT_DATE())::DATE AS FIRST_DAY\n    UNION ALL SELECT 2, 'Last 30 days', DATEADD(day, -30, CURRENT_DATE())::DATE\n    UNION ALL SELECT 3, 'Last 90 days', DATEADD(day, -90, CURRENT_DATE())::DATE\n    UNION ALL SELECT 4, 'Last 365 days', DATEADD(day, -365, CURRENT_DATE())::DATE\n),\npreset AS (\n    -- Falls back to month to date if the Period filter is cleared.\n    SELECT MIN_BY(FIRST_DAY, ORD) AS FIRST_DAY FROM presets WHERE {{ filter('PERIOD', 'PERIOD_LABEL') }}\n),\ncustom_range AS (\n    -- An unset filter renders TRUE, so IS_SET is 1 only when a custom range is chosen.\n    SELECT COUNT(*) AS IS_SET FROM (SELECT DATE '1900-01-01' AS D) x WHERE NOT ({{ filter('CUSTOM_RANGE', 'D') }})\n),\ncalendar AS (\n    SELECT DATEADD(day, 1 - N, CURRENT_DATE())::DATE AS D\n    FROM (SELECT ROW_NUMBER() OVER (ORDER BY 1) AS N FROM TABLE(GENERATOR(ROWCOUNT => 366))) g\n),\ndays AS (\n    SELECT D FROM calendar CROSS JOIN preset CROSS JOIN custom_range\n    WHERE {{ filter('CUSTOM_RANGE', 'D') }} AND (IS_SET = 1 OR D >= FIRST_DAY)\n),\nperiod AS (\n    SELECT MIN(D) AS START_DAY, MAX(D) AS END_DAY FROM days\n),\nuser_rows AS (\n    SELECT USER_ID::VARCHAR AS U_ID, NAME AS U_NAME, CREATED_ON AS U_CREATED,\n        COALESCE(DELETED_ON, '9999-12-31'::TIMESTAMP_LTZ) AS U_END\n    FROM SNOWFLAKE.ACCOUNT_USAGE.USERS\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY USER_ID ORDER BY U_END DESC) = 1\n),\nuser_labels AS (\n    -- Current name for each user ID. Two IDs that have shared a name get the ID added so they stay apart.\n    SELECT U_ID AS LABEL_USER_ID,\n        U_NAME || CASE WHEN COUNT(*) OVER (PARTITION BY U_NAME) > 1 THEN ' (ID ' || U_ID || ')' ELSE '' END AS USER_LABEL\n    FROM user_rows\n),\nrename_text AS (\n    SELECT START_TIME AS R_TIME, REGEXP_SUBSTR(QUERY_TEXT, 'USER[[:space:]]+(IF[[:space:]]+EXISTS[[:space:]]+)?(\"[^\"]+\"|[^[:space:]\"]+)[[:space:]]+RENAME[[:space:]]+TO[[:space:]]', 1, 1, 'ie', 2) AS OLD_RAW,\n        REGEXP_SUBSTR(QUERY_TEXT, '[[:space:]]RENAME[[:space:]]+TO[[:space:]]+(\"[^\"]+\"|[^[:space:]\";]+)', 1, 1, 'ie', 1) AS NEW_RAW\n    FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY JOIN period ON START_TIME::DATE >= START_DAY\n    WHERE (QUERY_TYPE ILIKE '%ALTER%' OR QUERY_TYPE ILIKE '%RENAME%' OR QUERY_TYPE ILIKE '%USER%')\n      AND UPPER(EXECUTION_STATUS) = 'SUCCESS' AND QUERY_TEXT ILIKE 'ALTER%USER%RENAME%TO%'\n),\nrenames AS (\n    SELECT R_TIME,\n        CASE WHEN STARTSWITH(OLD_RAW, '\"') THEN REPLACE(OLD_RAW, '\"', '') ELSE UPPER(OLD_RAW) END AS OLD_NAME,\n        CASE WHEN STARTSWITH(NEW_RAW, '\"') THEN REPLACE(NEW_RAW, '\"', '') ELSE UPPER(NEW_RAW) END AS NEW_NAME\n    FROM rename_text WHERE OLD_RAW IS NOT NULL AND NEW_RAW IS NOT NULL\n),\nrename_next AS (\n    SELECT r.OLD_NAME, r.R_TIME, r.NEW_NAME, MIN(n.R_TIME) AS NEXT_TIME\n    FROM renames r LEFT JOIN renames n ON n.OLD_NAME = r.NEW_NAME AND n.R_TIME > r.R_TIME\n    GROUP BY 1, 2, 3\n),\nrename_final AS (\n    -- Follows a user through up to three renames after this one.\n    SELECT a.OLD_NAME, a.R_TIME, COALESCE(d.NEW_NAME, c.NEW_NAME, b.NEW_NAME, a.NEW_NAME) AS FINAL_NAME,\n        COALESCE(d.R_TIME, c.R_TIME, b.R_TIME, a.R_TIME) AS FINAL_TIME\n    FROM rename_next a\n    LEFT JOIN rename_next b ON b.OLD_NAME = a.NEW_NAME AND b.R_TIME = a.NEXT_TIME\n    LEFT JOIN rename_next c ON c.OLD_NAME = b.NEW_NAME AND c.R_TIME = b.NEXT_TIME\n    LEFT JOIN rename_next d ON d.OLD_NAME = c.NEW_NAME AND d.R_TIME = c.NEXT_TIME\n),\nmanual_renames AS (\n    -- For renames not made in SQL (such as SCIM). Example row: SELECT 'OLD_NAME', '12345', '2026-11-03'::TIMESTAMP_LTZ\n    SELECT NULL::VARCHAR AS M_NAME, NULL::VARCHAR AS M_USER_ID, NULL::TIMESTAMP_LTZ AS M_USED_UNTIL\n),\nname_ends AS (\n    SELECT U_NAME AS T_NAME, U_ID AS T_USER_ID, U_CREATED AS T_CREATED, U_END AS T_END FROM user_rows\n    UNION ALL\n    SELECT OLD_NAME, MIN_BY(U_ID, U_END), MIN_BY(U_CREATED, U_END), R_TIME\n    FROM rename_final JOIN user_rows ON U_NAME = FINAL_NAME AND U_END > FINAL_TIME GROUP BY OLD_NAME, R_TIME\n    UNION ALL\n    SELECT M_NAME, M_USER_ID, U_CREATED, M_USED_UNTIL FROM manual_renames JOIN user_rows ON U_ID = M_USER_ID\n),\nname_holders AS (\n    -- Who held each user name, and when. A reused name belongs to a different user ID in each span.\n    SELECT T_NAME, T_USER_ID, T_END,\n        GREATEST(T_CREATED, COALESCE(LAG(T_END) OVER (PARTITION BY T_NAME ORDER BY T_END), T_CREATED)) AS T_START\n    FROM name_ends\n),\nwarehouse_names AS (\n    SELECT WAREHOUSE_ID::VARCHAR AS NAMED_WAREHOUSE_ID, MAX_BY(WAREHOUSE_NAME, START_TIME) AS NAMED_WAREHOUSE\n    FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY GROUP BY 1\n),\ncortex_raw AS (\n    SELECT START_TIME::DATE AS USAGE_DAY, NULL::TIMESTAMP_LTZ AS USED_AT, WAREHOUSE_ID::VARCHAR AS RAW_WAREHOUSE_ID, NULL AS RAW_WAREHOUSE_NAME,\n        USER_ID::VARCHAR AS RAW_USER_ID, NULL AS RAW_USER_NAME, QUERY_TAG, ROLE_NAMES[0]::VARCHAR AS ROLE_NAME,\n        FUNCTION_NAME, MODEL_NAME, NULL::NUMBER AS TOKENS, CREDITS, 'Cortex AI Functions' AS SOURCE\n    FROM SNOWFLAKE.ACCOUNT_USAGE.CORTEX_AI_FUNCTIONS_USAGE_HISTORY JOIN period ON START_TIME::DATE BETWEEN START_DAY AND END_DAY\n    UNION ALL\n    SELECT START_TIME::DATE, START_TIME::TIMESTAMP_LTZ, NULL, NULL, NULL, USERNAME, NULL, NULL, 'CORTEX_ANALYST', NULL, NULL, CREDITS, 'Cortex Analyst'\n    FROM SNOWFLAKE.ACCOUNT_USAGE.CORTEX_ANALYST_USAGE_HISTORY JOIN period ON START_TIME::DATE BETWEEN START_DAY AND END_DAY\n    UNION ALL\n    SELECT START_TIME::DATE, NULL, NULL, METADATA:sql_query_warehouses[0]::VARCHAR, USER_ID::VARCHAR, USER_NAME,\n        NULL, METADATA:role_name::VARCHAR, 'CORTEX_AGENT', NULL, TOKENS, TOKEN_CREDITS, 'Cortex Agents'\n    FROM SNOWFLAKE.ACCOUNT_USAGE.CORTEX_AGENT_USAGE_HISTORY JOIN period ON START_TIME::DATE BETWEEN START_DAY AND END_DAY\n    UNION ALL\n    SELECT START_TIME::DATE, NULL, NULL, METADATA:sql_query_warehouses[0]::VARCHAR, USER_ID::VARCHAR, USER_NAME,\n        NULL, METADATA:role_name::VARCHAR, 'SNOWFLAKE_COWORK', NULL, TOKENS, TOKEN_CREDITS, 'CoWork'\n    FROM SNOWFLAKE.ACCOUNT_USAGE.SNOWFLAKE_COWORK_USAGE_HISTORY JOIN period ON START_TIME::DATE BETWEEN START_DAY AND END_DAY\n    UNION ALL\n    SELECT USAGE_TIME::DATE, NULL, NULL, NULL, USER_ID::VARCHAR, USER_NAME, NULL, METADATA:role_name::VARCHAR,\n        'Cortex Code (CLI)', NULL, TOKENS, TOKEN_CREDITS, 'Cortex Code (CLI)'\n    FROM SNOWFLAKE.ACCOUNT_USAGE.CORTEX_CODE_CLI_USAGE_HISTORY JOIN period ON USAGE_TIME::DATE BETWEEN START_DAY AND END_DAY\n    UNION ALL\n    SELECT USAGE_TIME::DATE, NULL, NULL, NULL, USER_ID::VARCHAR, USER_NAME, NULL, METADATA:role_name::VARCHAR,\n        'Cortex Code (Snowsight)', NULL, TOKENS, TOKEN_CREDITS, 'Cortex Code (Snowsight)'\n    FROM SNOWFLAKE.ACCOUNT_USAGE.CORTEX_CODE_SNOWSIGHT_USAGE_HISTORY JOIN period ON USAGE_TIME::DATE BETWEEN START_DAY AND END_DAY\n    UNION ALL\n    SELECT USAGE_TIME::DATE, NULL, NULL, NULL, USER_ID::VARCHAR, USER_NAME, NULL, METADATA:role_name::VARCHAR,\n        'Cortex Code (Desktop)', NULL, TOKENS, TOKEN_CREDITS, 'Cortex Code (Desktop)'\n    FROM SNOWFLAKE.ACCOUNT_USAGE.CORTEX_CODE_DESKTOP_USAGE_HISTORY JOIN period ON USAGE_TIME::DATE BETWEEN START_DAY AND END_DAY\n),\ncortex AS (\n    -- Every source except Cortex Analyst records the user ID. Left joins keep usage that can't be matched.\n    SELECT USAGE_DAY, COALESCE(NAMED_WAREHOUSE, RAW_WAREHOUSE_NAME, RAW_WAREHOUSE_ID) AS WAREHOUSE_NAME,\n        COALESCE(RAW_USER_ID, T_USER_ID) AS USER_ID,\n        COALESCE(USER_LABEL, 'User ID ' || RAW_USER_ID, RAW_USER_NAME || ' (no user ID)') AS USER_NAME,\n        QUERY_TAG, ROLE_NAME, FUNCTION_NAME, MODEL_NAME, TOKENS, CREDITS, SOURCE\n    FROM cortex_raw\n    LEFT JOIN name_holders ON RAW_USER_ID IS NULL AND RAW_USER_NAME = T_NAME AND USED_AT >= T_START AND USED_AT < T_END\n    LEFT JOIN user_labels ON COALESCE(RAW_USER_ID, T_USER_ID) = LABEL_USER_ID\n    LEFT JOIN warehouse_names ON RAW_WAREHOUSE_ID = NAMED_WAREHOUSE_ID\n)\nSELECT USAGE_DAY, SOURCE, FUNCTION_NAME, MODEL_NAME, USER_NAME, USER_ID, ROLE_NAME, WAREHOUSE_NAME, QUERY_TAG,\n    SUM(TOKENS) AS TOKENS, ROUND(SUM(CREDITS), 4) AS CREDITS\nFROM cortex\nWHERE {{ filter('WAREHOUSE', 'WAREHOUSE_NAME') }}\n  AND {{ filter('QUERY_TAG', 'QUERY_TAG') }}\n  AND {{ filter('USER_NAME', 'USER_NAME') }}\n  AND {{ filter('ROLE_NAME', 'ROLE_NAME') }}\nGROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9\nORDER BY USAGE_DAY DESC, CREDITS DESC\nLIMIT 1000",
+      "filter_bindings": [
+        {
+          "filter_id": "PERIOD"
+        },
+        {
+          "filter_id": "CUSTOM_RANGE"
+        },
+        {
+          "filter_id": "WAREHOUSE"
+        },
+        {
+          "filter_id": "QUERY_TAG"
+        },
+        {
+          "filter_id": "USER_NAME"
+        },
+        {
+          "filter_id": "ROLE_NAME"
+        }
+      ]
+    },
+    "ds-query-detail": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "USAGE_DAY",
+          "type": "DATE"
+        },
+        {
+          "name": "WAREHOUSE_NAME",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "USER_NAME",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "USER_ID",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "QUERY_TAG",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "ROLE_NAME",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "CLOUD_SERVICES_CREDITS",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "WITH presets AS (\n    SELECT 1 AS ORD, 'Month to date' AS PERIOD_LABEL, DATE_TRUNC('month', CURRENT_DATE())::DATE AS FIRST_DAY\n    UNION ALL SELECT 2, 'Last 30 days', DATEADD(day, -30, CURRENT_DATE())::DATE\n    UNION ALL SELECT 3, 'Last 90 days', DATEADD(day, -90, CURRENT_DATE())::DATE\n    UNION ALL SELECT 4, 'Last 365 days', DATEADD(day, -365, CURRENT_DATE())::DATE\n),\npreset AS (\n    -- Falls back to month to date if the Period filter is cleared.\n    SELECT MIN_BY(FIRST_DAY, ORD) AS FIRST_DAY FROM presets WHERE {{ filter('PERIOD', 'PERIOD_LABEL') }}\n),\ncustom_range AS (\n    -- An unset filter renders TRUE, so IS_SET is 1 only when a custom range is chosen.\n    SELECT COUNT(*) AS IS_SET FROM (SELECT DATE '1900-01-01' AS D) x WHERE NOT ({{ filter('CUSTOM_RANGE', 'D') }})\n),\ncalendar AS (\n    SELECT DATEADD(day, 1 - N, CURRENT_DATE())::DATE AS D\n    FROM (SELECT ROW_NUMBER() OVER (ORDER BY 1) AS N FROM TABLE(GENERATOR(ROWCOUNT => 366))) g\n),\ndays AS (\n    SELECT D FROM calendar CROSS JOIN preset CROSS JOIN custom_range\n    WHERE {{ filter('CUSTOM_RANGE', 'D') }} AND (IS_SET = 1 OR D >= FIRST_DAY)\n),\nperiod AS (\n    SELECT MIN(D) AS START_DAY, MAX(D) AS END_DAY FROM days\n),\nuser_rows AS (\n    SELECT USER_ID::VARCHAR AS U_ID, NAME AS U_NAME, CREATED_ON AS U_CREATED,\n        COALESCE(DELETED_ON, '9999-12-31'::TIMESTAMP_LTZ) AS U_END\n    FROM SNOWFLAKE.ACCOUNT_USAGE.USERS\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY USER_ID ORDER BY U_END DESC) = 1\n),\nuser_labels AS (\n    -- Current name for each user ID. Two IDs that have shared a name get the ID added so they stay apart.\n    SELECT U_ID AS LABEL_USER_ID,\n        U_NAME || CASE WHEN COUNT(*) OVER (PARTITION BY U_NAME) > 1 THEN ' (ID ' || U_ID || ')' ELSE '' END AS USER_LABEL\n    FROM user_rows\n),\nrename_text AS (\n    SELECT START_TIME AS R_TIME, REGEXP_SUBSTR(QUERY_TEXT, 'USER[[:space:]]+(IF[[:space:]]+EXISTS[[:space:]]+)?(\"[^\"]+\"|[^[:space:]\"]+)[[:space:]]+RENAME[[:space:]]+TO[[:space:]]', 1, 1, 'ie', 2) AS OLD_RAW,\n        REGEXP_SUBSTR(QUERY_TEXT, '[[:space:]]RENAME[[:space:]]+TO[[:space:]]+(\"[^\"]+\"|[^[:space:]\";]+)', 1, 1, 'ie', 1) AS NEW_RAW\n    FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY JOIN period ON START_TIME::DATE >= START_DAY\n    WHERE (QUERY_TYPE ILIKE '%ALTER%' OR QUERY_TYPE ILIKE '%RENAME%' OR QUERY_TYPE ILIKE '%USER%')\n      AND UPPER(EXECUTION_STATUS) = 'SUCCESS' AND QUERY_TEXT ILIKE 'ALTER%USER%RENAME%TO%'\n),\nrenames AS (\n    SELECT R_TIME,\n        CASE WHEN STARTSWITH(OLD_RAW, '\"') THEN REPLACE(OLD_RAW, '\"', '') ELSE UPPER(OLD_RAW) END AS OLD_NAME,\n        CASE WHEN STARTSWITH(NEW_RAW, '\"') THEN REPLACE(NEW_RAW, '\"', '') ELSE UPPER(NEW_RAW) END AS NEW_NAME\n    FROM rename_text WHERE OLD_RAW IS NOT NULL AND NEW_RAW IS NOT NULL\n),\nrename_next AS (\n    SELECT r.OLD_NAME, r.R_TIME, r.NEW_NAME, MIN(n.R_TIME) AS NEXT_TIME\n    FROM renames r LEFT JOIN renames n ON n.OLD_NAME = r.NEW_NAME AND n.R_TIME > r.R_TIME\n    GROUP BY 1, 2, 3\n),\nrename_final AS (\n    -- Follows a user through up to three renames after this one.\n    SELECT a.OLD_NAME, a.R_TIME, COALESCE(d.NEW_NAME, c.NEW_NAME, b.NEW_NAME, a.NEW_NAME) AS FINAL_NAME,\n        COALESCE(d.R_TIME, c.R_TIME, b.R_TIME, a.R_TIME) AS FINAL_TIME\n    FROM rename_next a\n    LEFT JOIN rename_next b ON b.OLD_NAME = a.NEW_NAME AND b.R_TIME = a.NEXT_TIME\n    LEFT JOIN rename_next c ON c.OLD_NAME = b.NEW_NAME AND c.R_TIME = b.NEXT_TIME\n    LEFT JOIN rename_next d ON d.OLD_NAME = c.NEW_NAME AND d.R_TIME = c.NEXT_TIME\n),\nmanual_renames AS (\n    -- For renames not made in SQL (such as SCIM). Example row: SELECT 'OLD_NAME', '12345', '2026-11-03'::TIMESTAMP_LTZ\n    SELECT NULL::VARCHAR AS M_NAME, NULL::VARCHAR AS M_USER_ID, NULL::TIMESTAMP_LTZ AS M_USED_UNTIL\n),\nname_ends AS (\n    SELECT U_NAME AS T_NAME, U_ID AS T_USER_ID, U_CREATED AS T_CREATED, U_END AS T_END FROM user_rows\n    UNION ALL\n    SELECT OLD_NAME, MIN_BY(U_ID, U_END), MIN_BY(U_CREATED, U_END), R_TIME\n    FROM rename_final JOIN user_rows ON U_NAME = FINAL_NAME AND U_END > FINAL_TIME GROUP BY OLD_NAME, R_TIME\n    UNION ALL\n    SELECT M_NAME, M_USER_ID, U_CREATED, M_USED_UNTIL FROM manual_renames JOIN user_rows ON U_ID = M_USER_ID\n),\nname_holders AS (\n    -- Who held each user name, and when. A reused name belongs to a different user ID in each span.\n    SELECT T_NAME, T_USER_ID, T_END,\n        GREATEST(T_CREATED, COALESCE(LAG(T_END) OVER (PARTITION BY T_NAME ORDER BY T_END), T_CREATED)) AS T_START\n    FROM name_ends\n),\nwarehouse_names AS (\n    SELECT WAREHOUSE_ID::VARCHAR AS NAMED_WAREHOUSE_ID, MAX_BY(WAREHOUSE_NAME, START_TIME) AS NAMED_WAREHOUSE\n    FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY GROUP BY 1\n),\ncloud_share AS (\n    -- Cloud services are free up to 10% of the day's warehouse credits; this is the share actually billed.\n    SELECT USAGE_DATE AS SHARE_DAY, GREATEST(0, 1 + DIV0(SUM(CREDITS_ADJUSTMENT_CLOUD_SERVICES), SUM(CREDITS_USED_CLOUD_SERVICES))) AS BILLED_SHARE\n    FROM SNOWFLAKE.ACCOUNT_USAGE.METERING_DAILY_HISTORY WHERE SERVICE_TYPE IN ('WAREHOUSE_METERING', 'CLOUD_SERVICES') GROUP BY 1\n),\nquery_usage AS (\n    SELECT D AS USAGE_DAY, COALESCE(NAMED_WAREHOUSE, q.WAREHOUSE_NAME) AS WAREHOUSE_NAME, T_USER_ID AS USER_ID,\n        COALESCE(USER_LABEL, q.USER_NAME || ' (no user ID)') AS USER_NAME, q.QUERY_TAG, q.ROLE_NAME,\n        q.CREDITS_USED_CLOUD_SERVICES * COALESCE(BILLED_SHARE, 1) AS CLOUD_CREDITS\n    FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY q\n    JOIN days ON q.START_TIME::DATE = D\n    LEFT JOIN name_holders ON q.USER_NAME = T_NAME AND q.START_TIME >= T_START AND q.START_TIME < T_END\n    LEFT JOIN user_labels ON T_USER_ID = LABEL_USER_ID\n    LEFT JOIN warehouse_names ON q.WAREHOUSE_ID::VARCHAR = NAMED_WAREHOUSE_ID\n    LEFT JOIN cloud_share ON SHARE_DAY = D\n    WHERE {{ filter('CUSTOM_RANGE', 'TO_DATE(START_TIME)') }}\n)\nSELECT USAGE_DAY, WAREHOUSE_NAME, USER_NAME, USER_ID, QUERY_TAG, ROLE_NAME,\n    ROUND(CLOUD_CREDITS, 6) AS CLOUD_SERVICES_CREDITS\nFROM query_usage\nWHERE {{ filter('WAREHOUSE', 'WAREHOUSE_NAME') }}\n  AND {{ filter('QUERY_TAG', 'QUERY_TAG') }}\n  AND {{ filter('USER_NAME', 'USER_NAME') }}\n  AND {{ filter('ROLE_NAME', 'ROLE_NAME') }}\nORDER BY CLOUD_CREDITS DESC NULLS LAST\nLIMIT 1000",
+      "filter_bindings": [
+        {
+          "filter_id": "PERIOD"
+        },
+        {
+          "filter_id": "CUSTOM_RANGE"
+        },
+        {
+          "filter_id": "WAREHOUSE"
+        },
+        {
+          "filter_id": "QUERY_TAG"
+        },
+        {
+          "filter_id": "USER_NAME"
+        },
+        {
+          "filter_id": "ROLE_NAME"
+        }
+      ]
+    },
+    "ds-period-options": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "PERIOD_LABEL",
+          "type": "VARCHAR"
+        }
+      ],
+      "sql": "SELECT 'Month to date' AS PERIOD_LABEL\nUNION ALL SELECT 'Last 30 days'\nUNION ALL SELECT 'Last 90 days'\nUNION ALL SELECT 'Last 365 days'"
+    },
+    "ds-view-by-options": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "VIEW_LABEL",
+          "type": "VARCHAR"
+        }
+      ],
+      "sql": "SELECT 'Warehouse' AS VIEW_LABEL\nUNION ALL SELECT 'User'\nUNION ALL SELECT 'Query Tag'\nUNION ALL SELECT 'Role'\nUNION ALL SELECT 'Department'"
+    },
+    "ds-warehouse-options": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "WAREHOUSE_NAME",
+          "type": "VARCHAR"
+        }
+      ],
+      "sql": "SELECT DISTINCT WAREHOUSE_NAME FROM (\n    SELECT MAX_BY(WAREHOUSE_NAME, START_TIME) AS WAREHOUSE_NAME FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY WHERE WAREHOUSE_ID > 0 GROUP BY WAREHOUSE_ID\n) x ORDER BY 1"
+    },
+    "ds-user-options": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "USER_NAME",
+          "type": "VARCHAR"
+        }
+      ],
+      "sql": "WITH user_rows AS (\n    SELECT USER_ID::VARCHAR AS U_ID, NAME AS U_NAME, CREATED_ON AS U_CREATED,\n        COALESCE(DELETED_ON, '9999-12-31'::TIMESTAMP_LTZ) AS U_END\n    FROM SNOWFLAKE.ACCOUNT_USAGE.USERS\n    QUALIFY ROW_NUMBER() OVER (PARTITION BY USER_ID ORDER BY U_END DESC) = 1\n),\nuser_labels AS (\n    -- Current name for each user ID. Two IDs that have shared a name get the ID added so they stay apart.\n    SELECT U_ID AS LABEL_USER_ID,\n        U_NAME || CASE WHEN COUNT(*) OVER (PARTITION BY U_NAME) > 1 THEN ' (ID ' || U_ID || ')' ELSE '' END AS USER_LABEL\n    FROM user_rows\n)\nSELECT USER_LABEL AS USER_NAME FROM user_labels ORDER BY 1"
+    },
+    "ds-edition-options": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "EDITION_NAME",
+          "type": "VARCHAR"
+        }
+      ],
+      "sql": "SELECT 'Business Critical' AS EDITION_NAME\nUNION ALL SELECT 'Enterprise'\nUNION ALL SELECT 'Standard'\nUNION ALL SELECT 'VPS'"
+    },
+    "ds-role-options": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "ROLE_NAME",
+          "type": "VARCHAR"
+        }
+      ],
+      "sql": "SELECT DISTINCT NAME AS ROLE_NAME FROM SNOWFLAKE.ACCOUNT_USAGE.ROLES WHERE DELETED_ON IS NULL ORDER BY 1"
+    },
+    "ds-query-tag-options": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "QUERY_TAG",
+          "type": "VARCHAR"
+        }
+      ],
+      "sql": "SELECT DISTINCT QUERY_TAG FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY\nWHERE START_TIME >= DATEADD(day, -7, CURRENT_DATE()) AND QUERY_TAG <> ''\nORDER BY 1\nLIMIT 500"
+    },
+    "ds-service-type-options": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "SERVICE_TYPE",
+          "type": "VARCHAR"
+        }
+      ],
+      "sql": "SELECT DISTINCT UPPER(SERVICE_TYPE) AS SERVICE_TYPE FROM SNOWFLAKE.ACCOUNT_USAGE.METERING_DAILY_HISTORY ORDER BY 1"
+    }
+  }
+}

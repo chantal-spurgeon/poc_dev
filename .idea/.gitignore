@@ -13,3 +13,5 @@ modules.xml
 poc_dev.xml
 vcs.xml
 poc_dev.iml
+.DS_Store
+.terraform.lock.hcl
