@@ -10,9 +10,9 @@ terraform {
 
 inputs = {
   network_policies = {
-    "corporate_vpn_only" = {
+    "CORPORATE_VPN_ONLY" = {
       allowed_ip_list = ["192.168.1.0/24", "10.0.0.0/8"]
-      comment         = "Restricts login traffic exclusively to official corporate networks"
+      comment         = "Allows sign-in only from the corporate network ranges (placeholder ranges)"
     }
   }
 }

@@ -10,13 +10,13 @@
  
    `git clone https://github.com/tfutils/tfenv.git ~/.tfenv`
  
-   `echo 'export PATH="$HOME/.tfenv/bin:$PATH"' >> ~/.bash_profile`
+   `echo 'export PATH="$HOME/.tfenv/bin:$PATH"' >> ~/.zshrc`
  
    `echo 'export PATH="$HOME/.tfenv/bin:$PATH"' >> ~/.profile`
   
    `ln -s ~/.tfenv/bin/* /usr/local/bin`
   
-   `. ~/.bash_profile`
+   `. ~/.zshrc`
  
    `tfenv list-remote`
  
@@ -28,13 +28,13 @@
 
    `git clone https://github.com/cunymatthieu/tgenv.git ~/.tgenv`
    
-   `echo 'export PATH="$HOME/.tgenv/bin:$PATH"' >> ~/.bash_profile`
+   `echo 'export PATH="$HOME/.tgenv/bin:$PATH"' >> ~/.zshrc`
    
    `echo 'export PATH="$HOME/.tgenv/bin:$PATH"' >> ~/.profile`
    
    `ln -s ~/.tgenv/bin/* /usr/local/bin`
    
-   `. ~/.bash_profile`
+   `. ~/.zshrc`
    
    `tgenv list-remote`
    
@@ -66,7 +66,7 @@ In Snowflake as ACCOUNTADMIN:
 
 ****************
 
-**Update your .bash_profile:**
+**Update your shell profile** (`~/.zshrc`, the macOS default; `~/.bash_profile` if you use bash):
 
 `# Snowflake Authentication Details`
 
@@ -100,9 +100,9 @@ Run each unit from its own folder (`environment/snowflake_account_name/<unit>`),
 
 To run every unit in dependency order from `environment/snowflake_account_name`, use `terragrunt run --all plan` (or `apply`). Older Terragrunt versions called this `run-all`. Units list their `dependencies`, so users waits for security and warehouses, and rbac waits for databases, integrations, users and warehouses.
 
-To import resources (example; the key is the one in the unit's `inputs`, here `db_stray_kids8`):
+To import resources (example; the key is the one in the unit's `inputs`, here `DB_DATA`):
 
-`terragrunt import 'snowflake_database.managed_dbs["db_stray_kids8"]' 'DB_STRAY_KIDS8'`
+`terragrunt import 'snowflake_database.managed_dbs["DB_DATA"]' 'DB_DATA'`
 
 **State.** No bucket is assigned yet, so each unit keeps its state as a local file inside its `.terragrunt-cache/` folder. Do not delete `.terragrunt-cache/` while resources exist: the state goes with it. To assign a bucket, enable the `remote_state` block in `root.hcl` (instructions are in the comments there).
 
@@ -117,7 +117,7 @@ To import resources (example; the key is the one in the unit's `inputs`, here `d
 | `terraform.tfvars` | Present; overrode the inputs | Removed |
 | Sign-in role | `ACCOUNTADMIN` for every unit | Per unit, from `unit_roles` in `account.hcl` |
 | Databases and schemas | Could be dropped by editing or renaming an input key | `prevent_destroy` (see below) |
-| `SECURITY_ADMIN_CUSTOM8` | Inherited `SECURITYADMIN` (so SYSADMIN did too) | Holds the `SNOWFLAKE.SECURITY_VIEWER` database role only |
+| `SECURITY_ADMIN_CUSTOM` | Inherited `SECURITYADMIN` (so SYSADMIN did too) | Holds the `SNOWFLAKE.SECURITY_VIEWER` database role only |
 | Users | `default_warehouse` and `network_policy` were ignored; people could not use `rsa_public_key` | All three are applied |
 | Secondary roles | `["\"ALL\""]` always resolved to `NONE` | `["ALL"]` |
 | Variables | `map(any)`, so every role listed every key | Typed objects with defaults; list only what you set |
@@ -128,16 +128,16 @@ To import resources (example; the key is the one in the unit's `inputs`, here `d
 
 - *Roles per unit.* Your Snowflake user needs each role in `unit_roles` granted. If a unit fails with "insufficient privileges", that unit's role is the first thing to check. `integrations` stays on `ACCOUNTADMIN` because `CREATE INTEGRATION` needs it; the better fix is a custom role holding only that privilege.
 - *Retiring a database or schema.* `prevent_destroy` makes Terraform stop with an error instead of dropping one. To remove it from Terraform without dropping it, run `terragrunt state rm 'snowflake_database.managed_dbs["<key>"]'` and then delete the entry. To actually drop it, drop it in Snowflake yourself, then remove the entry and the state.
-- *Ignored privileges.* `OWNERSHIP` on all/future object grants (your task ownership lines) and `MODIFY` on schemas are accepted but not applied. The plan warns about them. Decide whether to implement them or delete the lines.
+- *Ignored privileges.* `OWNERSHIP` on all/future object grants and `MODIFY` on schemas are accepted but not applied, and the plan warns about them. The example roles use neither; to own a whole schema, use `OWNERSHIP` in `schema_privileges` (as `DATA_EDITOR` does for `DB_DATA.STAGING`).
 - *Secondary roles on existing users.* The user resources have `ignore_changes` on `default_secondary_roles_option`, so fixing the value above affects only users created after the fix. Remove that `lifecycle` block if you want existing users updated (it may have been added to hide a provider diff, so check the first plan).
 - *Typos in typed inputs.* Terraform drops attribute names a type does not list instead of failing, so a misspelled setting is ignored. If a setting has no effect, compare its spelling with `variables.tf`.
-- *Not run.* None of this has been through `terragrunt validate` or `plan` yet. Expect to fix small things on the first run, starting with `terragrunt plan` in `databases`.
+- *Testing status.* `terragrunt run --all plan` has run cleanly on a trial account for every unit up to rbac; monitoring and ai_cost_mgmt can only plan once rbac has been applied, because they sign in with roles rbac creates. Nothing has been applied yet.
 
 ****************
 
 **Monitoring unit (tables, views, procedures, tasks)**
 
-`environment/snowflake_account_name/monitoring` creates the standard monitoring set in `ADMIN_DB.FINOPS`:
+`environment/snowflake_account_name/monitoring` creates the standard monitoring set in `DB_ADMIN.MONITORS`:
 
 | Object | Kind | What it does |
 | --- | --- | --- |
@@ -169,7 +169,7 @@ To import resources (example; the key is the one in the unit's `inputs`, here `d
 How it fits together:
 
 - The SQL is in `monitoring/sql/*.sql.tftpl`. `${monitor_schema}` in those files is replaced with `local.schema` (top of the unit), so the schema name is written once. Edit the `.sql.tftpl` files to change the logic; edit `terragrunt.hcl` to change names, schedules and columns.
-- To get the same monitoring in another account, copy the `monitoring` folder (with `sql/`) into that account's folder. Change `local.schema` if needed. The databases and rbac units need the same `ADMIN_DB.FINOPS` schema and `MONITOR_ADMIN` role there.
+- To get the same monitoring in another account, copy the `monitoring` folder (with `sql/`) into that account's folder. Change `local.schema` if needed. The databases and rbac units need the same `DB_ADMIN.MONITORS` schema and `MONITOR_ADMIN` role there.
 - The unit signs in as `MONITOR_ADMIN` (see `unit_roles`), which is created in the rbac unit with only what these objects need: create rights on that schema, `EXECUTE TASK` and `EXECUTE MANAGED TASK`, `IMPORTED PRIVILEGES` on `SNOWFLAKE`, the `SNOWFLAKE.EVENTS_VIEWER` application role (event table view), and `MONITOR` and `OPERATE` on the pools in rbac's `monitored_compute_pools`. The Terraform user (`TF_VAR_snowflake_user`) is added to `granted_users` automatically (rbac's `unit_runners`), because the unit cannot sign in otherwise; add anyone else who runs the unit to `unit_runners`. That last privilege lets the role read all of ACCOUNT_USAGE, including query text, so grant `MONITOR_ADMIN` sparingly.
 - Order: databases, then rbac, then monitoring. `terragrunt run --all apply` follows the `dependencies` blocks.
 - Tasks are serverless unless `local.warehouse` names a warehouse.
@@ -197,102 +197,105 @@ Things to check on the first run:
 
 Notebook monitoring checks (the original script flags these as unconfirmed):
 
-- **Both notebook tasks are created stopped**, as the original script asked. Run each once by hand (`EXECUTE TASK ADMIN_DB.FINOPS.CAPTURE_NOTEBOOK_CONFIG;`, same for `CAPTURE_NOTEBOOK_SERVICES`), check the results, then set `started = true` for each in the monitoring unit and apply.
-- **Field names.** `SHOW NOTEBOOKS` and `DESCRIBE NOTEBOOK` aren't fully documented, so rows are stored whole. `V_NOTEBOOK_IDLE_SETTINGS` assumes the field is `idle_auto_shutdown_time_seconds`. After the first capture, list the real fields with `SELECT DISTINCT f.key FROM ADMIN_DB.FINOPS.NOTEBOOK_DESCRIBE_LOG d, LATERAL FLATTEN(INPUT => d.raw) f;` and edit `sql/v_notebook_idle_settings.sql.tftpl` if it differs.
-- **Service filter.** `CAPTURE_NOTEBOOK_SERVICES` keeps rows where `managing_object_domain ILIKE '%NOTEBOOK%'`. Check the real value with `SELECT DISTINCT managing_object_domain FROM ADMIN_DB.FINOPS.SERVICE_STATE_LOG WHERE managing_object_domain IS NOT NULL;` and edit the template if needed.
+- **Both notebook tasks are created stopped**, as the original script asked. Run each once by hand (`EXECUTE TASK DB_ADMIN.MONITORS.CAPTURE_NOTEBOOK_CONFIG;`, same for `CAPTURE_NOTEBOOK_SERVICES`), check the results, then set `started = true` for each in the monitoring unit and apply.
+- **Field names.** `SHOW NOTEBOOKS` and `DESCRIBE NOTEBOOK` aren't fully documented, so rows are stored whole. `V_NOTEBOOK_IDLE_SETTINGS` assumes the field is `idle_auto_shutdown_time_seconds`. After the first capture, list the real fields with `SELECT DISTINCT f.key FROM DB_ADMIN.MONITORS.NOTEBOOK_DESCRIBE_LOG d, LATERAL FLATTEN(INPUT => d.raw) f;` and edit `sql/v_notebook_idle_settings.sql.tftpl` if it differs.
+- **Service filter.** `CAPTURE_NOTEBOOK_SERVICES` keeps rows where `managing_object_domain ILIKE '%NOTEBOOK%'`. Check the real value with `SELECT DISTINCT managing_object_domain FROM DB_ADMIN.MONITORS.SERVICE_STATE_LOG WHERE managing_object_domain IS NOT NULL;` and edit the template if needed.
 - **Visibility.** `SHOW NOTEBOOKS IN ACCOUNT` and `DESCRIBE NOTEBOOK` only cover notebooks `MONITOR_ADMIN` can see. Failed describes are logged as `{"error":"describe failed"}`; privileges are the usual cause.
 
 ****************
 
 **AI cost management unit (budgets, enforcement, CoCo exceptions, monthly-quota exceptions, dashboard backend)**
 
-`environment/snowflake_account_name/ai_cost_mgmt` creates these objects in `AI_COST_MGMT`, signing in as the new `AI_COST_ADMIN` role:
+`environment/snowflake_account_name/ai_cost_mgmt` creates these objects in `DB_ADMIN.CORTEX_CODE`, signing in as the `AI_COST_ADMIN` role:
 
 | Object | Kind | What it does |
 | --- | --- | --- |
-| `PUBLIC.AI_ROLE_BUDGETS` | table | Monthly credit limit per tier role. The rows (e.g. 50 and 100) are data: insert them in SQL |
-| `PUBLIC.AI_ENFORCEMENT_LOG` | table | One row per revoke and per monthly re-grant |
-| `PUBLIC.ENFORCE_CORTEX_AI_LIMITS` + `_TASK` | procedure, task | Hourly: revokes the tier role from users over budget. **Task created stopped** (see below) |
-| `PUBLIC.RESET_ALL_AI_ACCESS` + `_TASK` | procedure, task | 1st of the month: re-grants tier roles. Two versions, chosen by `reset_scope` (below). **Task created stopped** |
-| `DASHBOARD.AI_DASH_USAGE_DAILY`, `AI_DASH_USER_STATUS`, `AI_DASH_COCO_24H` | tables | The dashboard's data. Transient (the schema is transient), Time Travel 0 days. Usage keeps `dash_keep_months` of history (default 6) |
-| `PUBLIC.REFRESH_AI_USAGE_DASHBOARD(P_BACKFILL)` + `_TASK` | procedure, task | Hourly at :15: rebuilds the last ~31 days of usage and the two snapshot tables. Read-only on enforcement. `TRUE` reloads the full retention period |
+| `AI_ROLE_BUDGETS` | table | Monthly credit limit per tier role. The rows (e.g. 50 and 100) are data: insert them in SQL |
+| `AI_ENFORCEMENT_LOG` | table | One row per revoke and per monthly re-grant |
+| `ENFORCE_CORTEX_AI_LIMITS` + `_TASK` | procedure, task | Hourly: revokes the tier role from users over budget. **Task created stopped** (see below) |
+| `RESET_ALL_AI_ACCESS` + `_TASK` | procedure, task | 1st of the month: re-grants tier roles. Two versions, chosen by `reset_scope` (below). **Task created stopped** |
+| `AI_DASH_USAGE_DAILY`, `AI_DASH_USER_STATUS`, `AI_DASH_COCO_24H` | tables | The dashboard's data, rebuilt hourly, Time Travel 0 days. Usage keeps `dash_keep_months` of history (default 6) |
+| `REFRESH_AI_USAGE_DASHBOARD(P_BACKFILL)` + `_TASK` | procedure, task | Hourly at :15: rebuilds the last ~31 days of usage and the two snapshot tables. Read-only on enforcement. `TRUE` reloads the full retention period |
 | `COCO_LIMIT_EXCEPTION_LOG` | table | One row per user per approved CoCo daily-limit exception |
 | `COCO_LIMIT_EXCEPTIONS_ACTIVE` | view | Current exceptions, for the UI and the dashboard |
 | `COCO_APPLY_EFFECTIVE_LIMIT`, `COCO_GRANT_LIMIT_EXCEPTION`, `COCO_REVOKE_LIMIT_EXCEPTION`, `COCO_EXPIRE_LIMIT_EXCEPTIONS` | procedures | Apply, grant, revoke and expire exceptions |
 | `COCO_EXPIRE_LIMIT_EXCEPTIONS_TASK` | task | Hourly at :05: ends expired exceptions |
-| `AI_QUOTA_EXCEPTION_LOG` | table | One row per approved monthly-quota exception (temporary `AI_DATA_SCIENCE` grant) |
+| `AI_QUOTA_EXCEPTION_LOG` | table | One row per approved monthly-quota exception (temporary `AI_MASTER` grant) |
 | `AI_QUOTA_EXCEPTIONS_ACTIVE` | view | Current monthly-quota exceptions, for the UI |
 | `AI_APPLY_QUOTA_EXCEPTION`, `AI_GRANT_QUOTA_EXCEPTION`, `AI_REVOKE_QUOTA_EXCEPTION`, `AI_EXPIRE_QUOTA_EXCEPTIONS` | procedures | Apply, grant, revoke and expire monthly-quota exceptions |
 | `AI_EXPIRE_QUOTA_EXCEPTIONS_TASK` | task | Hourly at :10: ends expired monthly-quota exceptions |
 
+Tier roles: `AI_JUNIOR` (standard budget, `quota_base_role`) and `AI_MASTER` (higher budget, also the monthly-quota exception role, `quota_exception_role`). Every procedure takes the role names from those two settings.
+
 How it fits together:
 
-- **Sources.** Enforcement and reset are converted unchanged from the prod procedures (`hourly_revoke.sql` and `reset_ai.sql`, taken from git history before the Nov 5 cleanup). The dashboard refresh is the retention version, `scripts/ai_usage_dashboard_refresh_retention.sql`. The exception objects are `scripts/coco_limit_exception_procedures.sql`. In every case only the `''` escaping (the provider adds the `$$` quoting itself) and the schema names changed.
-- **Schemas** are set once at the top of the unit: `ai_schema` (`AI_COST_MGMT.PUBLIC`), `dash_schema` (`AI_COST_MGMT.DASHBOARD`) and `exceptions_schema`. The exception script used `admin_db.util` as a placeholder; **set `exceptions_schema` to where those objects really are in prod** before importing. If it's outside `AI_COST_MGMT`, add matching schema privileges for `AI_COST_ADMIN` in rbac.
-- **Dashboard history.** `dash_keep_months` (top of the unit, default 6) is how many months of usage `AI_DASH_USAGE_DAILY` keeps, including the current one. 2 behaves like the standard two-month version. The hourly run only rebuilds the last ~31 days, so after the first apply, or after raising the setting, load the older months once with `CALL AI_COST_MGMT.PUBLIC.REFRESH_AI_USAGE_DASHBOARD(TRUE);` (a larger one-time `ACCOUNT_USAGE` scan). Lowering it needs no backfill: the next run deletes the older rows.
-- **Dashboard app.** These tables are in `AI_COST_MGMT.DASHBOARD`, not `PUBLIC` as in the script. Use `ai_usage_dashboard_retention.py` (Activity tab up to 180 days) and set its `SCHEMA = "AI_COST_MGMT.DASHBOARD"` for an account built from this unit.
-- **Switching an existing account from the standard refresh.** The retention procedure takes an argument, so Snowflake sees it as a different procedure from the standard one, `REFRESH_AI_USAGE_DASHBOARD()`. If the standard one exists, drop it once with `DROP PROCEDURE AI_COST_MGMT.PUBLIC.REFRESH_AI_USAGE_DASHBOARD();`.
+- **Schemas** are set once at the top of the unit: `ai_schema`, `dash_schema` and `exceptions_schema`, all `DB_ADMIN.CORTEX_CODE`. They are separate settings so a group of objects can move to its own schema later; if one does, add matching schema privileges for `AI_COST_ADMIN` in rbac.
+- **Dashboard history.** `dash_keep_months` (default 6) is how many months of usage `AI_DASH_USAGE_DAILY` keeps, including the current one. The hourly run only rebuilds the last ~31 days, so after the first apply, or after raising the setting, load the older months once with `CALL DB_ADMIN.CORTEX_CODE.REFRESH_AI_USAGE_DASHBOARD(TRUE);` (a larger one-time `ACCOUNT_USAGE` scan). Lowering it needs no backfill: the next run deletes the older rows.
+- **Dashboard tables** keep Time Travel at 0 days because they are rebuilt every hour. The schema is permanent (the budgets and exception logs are an audit trail), so the dashboard tables still get Snowflake's 7-day Fail-safe.
+- **Dashboard app.** Point the Streamlit app's `SCHEMA` setting at `DB_ADMIN.CORTEX_CODE`.
 - **Procedure arguments** are declared in UPPER CASE. The provider quotes argument names, so `P_DAYS` is what the bodies' unquoted `p_days` resolves to. A validation rule enforces it.
-- **`enforcement_started = false`** creates the enforcement and reset tasks stopped. A new account shouldn't start revoking roles on the first apply. Run `CALL AI_COST_MGMT.PUBLIC.ENFORCE_CORTEX_AI_LIMITS();` by hand, check the log, then set it to `true`. For prod, set it to match the tasks' current state.
+- **`enforcement_started = false`** creates the enforcement and reset tasks stopped. A new account shouldn't start revoking roles on the first apply. Run `CALL DB_ADMIN.CORTEX_CODE.ENFORCE_CORTEX_AI_LIMITS();` by hand, check the log, then set it to `true`. In an account whose tasks already run, set it to match their state.
 - **Session timezone.** The enforcement, reset and refresh procedures take "this month" from the task's session `TIMEZONE` parameter (the account default unless set), not from the cron timezone. Keep the three tasks on the same `TIMEZONE`.
-- **Monthly-quota exceptions** raise one user's monthly budget by granting `quota_exception_role` (`AI_DATA_SCIENCE`) for a while. Enforcement checks each tier role a user holds against that role's budget, so a user holding both roles keeps access until they pass the `AI_DATA_SCIENCE` budget. The UI calls `AI_GRANT_QUOTA_EXCEPTION('USER', 'APPROVER', 'reason / ticket', NULL)`: `NULL` days runs until the next monthly reset; 1 to 31 sets a fixed length. When the last active request for a user ends, `AI_APPLY_QUOTA_EXCEPTION` revokes the role and gives back `quota_base_role` (`AI_EXPLORER`), unless enforcement revoked that role this month (then it waits for the reset). This covers a gap in the reset: it skips users who hold any tier role, so a user still on the exception role at the reset would otherwise end up with none. The grant is refused for users who already hold `AI_DATA_SCIENCE` outside an exception, or who used up its budget this month. These procedures never write to `AI_ENFORCEMENT_LOG`; they read it (the `LOGGED_AT` CHECK applies to them too). Default expiry uses the caller's session `TIMEZONE`: give the UI's session the same `TIMEZONE` as the tasks.
-- **Reset versions (`reset_scope`).** `"dna"` (the default) is the current configuration: only members of DNA roles get a tier role back. `"all_users"` is for after the rollout: every eligible user (active, enabled, `PERSON`-type, `CHOP.EDU`, not `SVC_`/`E_`) without a tier role gets `AI_EXPLORER`, or `AI_DATA_SCIENCE` if they're in `DNA_DATA_SCIENTISTS`. Both versions differ from prod in four ways, listed at the top of each template: a role held only through an active monthly-quota exception doesn't count as having an AI role; `'SVC_%'`/`'E_%'` became `STARTSWITH` (in `LIKE`, `_` matches any character, so `'E_%'` excluded every user whose name starts with E); one role per user; and one failed `GRANT` no longer stops the loop. Both need `AI_QUOTA_EXCEPTION_LOG` to exist, so deploy the exception module first.
-- **Rollout to everyone.** The `"all_users"` reset *is* the rollout script. Run the preview query (the cursor query from `sql/reset_all_ai_access_all_users.sql.tftpl` as a plain `SELECT`) and review the list, set `reset_scope = "all_users"`, apply, then `CALL AI_COST_MGMT.PUBLIC.RESET_ALL_AI_ACCESS();` once by hand. After that, the monthly task keeps everyone covered, and new users get `AI_EXPLORER` at setup or, at the latest, on the 1st.
+- **Monthly-quota exceptions** raise one user's monthly budget by granting `AI_MASTER` for a while. Enforcement checks each tier role a user holds against that role's budget, so a user holding both roles keeps access until they pass the `AI_MASTER` budget. The UI calls `AI_GRANT_QUOTA_EXCEPTION('USER', 'APPROVER', 'reason / ticket', NULL)`: `NULL` days runs until the next monthly reset; 1 to 31 sets a fixed length. When the last active request for a user ends, `AI_APPLY_QUOTA_EXCEPTION` revokes the role and gives back `AI_JUNIOR`, unless enforcement revoked that role this month (then it waits for the reset). This covers a gap in the reset: it skips users who hold any tier role, so a user still on the exception role at the reset would otherwise end up with none. The grant is refused for users who already hold `AI_MASTER` outside an exception, or who used up its budget this month. These procedures never write to `AI_ENFORCEMENT_LOG`; they read it. Default expiry uses the caller's session `TIMEZONE`: give the UI's session the same `TIMEZONE` as the tasks.
+- **Reset versions (`reset_scope`).** `"roles"` (the default): only members of the eligible roles get a tier role back. `"all_users"`: every eligible user (active, enabled, `PERSON`-type, name ending in `user_domain`, not `SVC_`/`E_`) without a tier role gets `AI_JUNIOR`, or `AI_MASTER` if they're in `master_source_role`. Rules shared by both, listed at the top of each template: a role held only through an active monthly-quota exception doesn't count as having an AI role; service accounts are skipped with `STARTSWITH`, not `LIKE` (in `LIKE`, `_` matches any character); one role per user; and one failed `GRANT` doesn't stop the loop. Both need `AI_QUOTA_EXCEPTION_LOG` to exist.
+- **Who the reset covers** is set at the top of the unit, not in the SQL: `user_domain` (`""` = every user), `eligible_role_pattern` and `eligible_role_exclude` (`LIKE` patterns on role names), and `master_source_role`.
+- **Manual assignments.** Users who should always get a specific tier role are read from `ai_cost_mgmt/manual_assignments.json` (gitignored, so people's names stay out of the repo; copy `manual_assignments.json.example`). No file means nobody; a file that isn't valid JSON stops the plan.
+- **Rollout to everyone.** The `"all_users"` reset *is* the rollout script. Run the preview query (the cursor query from `sql/reset_all_ai_access_all_users.sql.tftpl` as a plain `SELECT`) and review the list, set `reset_scope = "all_users"`, apply, then `CALL DB_ADMIN.CORTEX_CODE.RESET_ALL_AI_ACCESS();` once by hand. After that, the monthly task keeps everyone covered, and new users get `AI_JUNIOR` at setup or, at the latest, on the 1st.
 - Order: databases, then rbac, then ai_cost_mgmt.
 
-Roles from rbac. With `create_ai_cost_roles = true` (rbac, the default for a new or test account) the rbac unit creates `AI_EXPLORER` and `AI_DATA_SCIENCE` (each with `SNOWFLAKE.CORTEX_USER`, handed to `AI_COST_ADMIN` with `owner_role`) and `COCO_EXCEPTION_UI`. In prod, where these roles exist, set it to `false`, or import them first and then set `true`. A tier role only limits anything once `CORTEX_USER` is revoked from `PUBLIC`; that is an account decision and stays manual. After the ownership transfer the rbac unit can still grant and revoke the tier roles but cannot change their comments.
-
-Who the reset covers is set at the top of the unit, not in the SQL: `user_domain` (`""` = every user; prod `"CHOP.EDU"`), `dna_role_pattern`, `dna_role_exclude` and `data_science_source_role`. Manually assigned users are read from `ai_cost_mgmt/manual_assignments.json` (gitignored, so people's names stay out of the repo; copy `manual_assignments.json.example`). Create that file before applying in prod, or the reset will stop giving those users their manual role. The tier role names in every procedure come from `quota_base_role` and `quota_exception_role`.
+Roles from rbac. With `create_ai_cost_roles = true` (the default, for a new or test account) the rbac unit creates `AI_JUNIOR` and `AI_MASTER` (each with `SNOWFLAKE.CORTEX_USER`, handed to `AI_COST_ADMIN` with `owner_role`) and `COCO_EXCEPTION_UI`. In an account where these roles already exist, set it to `false`, or import them first and then set `true`. A tier role only limits anything once `CORTEX_USER` is revoked from `PUBLIC`; that is an account decision and stays manual. After the ownership transfer the rbac unit can still grant and revoke the tier roles but cannot change their comments.
 
 Granted by hand (not in Terraform, on purpose). `AI_COST_ADMIN` gets only create rights and `IMPORTED PRIVILEGES` from rbac (and ownership of the tier roles when rbac creates them). Three more things are powerful enough that they should be deliberate:
 
 ```sql
 -- 1. Enforcement and reset revoke and grant the tier roles. The procedures run as
 --    CALLER, so the task owner (AI_COST_ADMIN) must own those roles. Only needed
---    when rbac does not create them (create_ai_cost_roles = false, e.g. prod).
-GRANT OWNERSHIP ON ROLE AI_EXPLORER     TO ROLE AI_COST_ADMIN COPY CURRENT GRANTS;
-GRANT OWNERSHIP ON ROLE AI_DATA_SCIENCE TO ROLE AI_COST_ADMIN COPY CURRENT GRANTS;
+--    when rbac does not create them (create_ai_cost_roles = false).
+GRANT OWNERSHIP ON ROLE AI_JUNIOR TO ROLE AI_COST_ADMIN COPY CURRENT GRANTS;
+GRANT OWNERSHIP ON ROLE AI_MASTER TO ROLE AI_COST_ADMIN COPY CURRENT GRANTS;
 
 -- 2. The exception procedures ALTER USER the three CoCo daily-limit parameters
---    (as OWNER). That needs a role able to modify those users: as in the original
---    script, ACCOUNTADMIN or a role with enough privileges on the user objects.
---    Decide this with your security team; it isn't granted here.
+--    (as OWNER). That needs a role able to modify those users: ACCOUNTADMIN or a
+--    role with enough privileges on the user objects. Decide this with your
+--    security team; it isn't granted here.
 
--- 3. Read access for the exception UI and the dashboard app. rbac creates
+-- 3. Access for the exception UI and the dashboard app. rbac creates
 --    COCO_EXCEPTION_UI; <APP_OWNER_ROLE> is a placeholder.
-GRANT USAGE ON DATABASE AI_COST_MGMT TO ROLE COCO_EXCEPTION_UI;
-GRANT USAGE ON SCHEMA AI_COST_MGMT.PUBLIC TO ROLE COCO_EXCEPTION_UI;
-GRANT USAGE ON PROCEDURE AI_COST_MGMT.PUBLIC.COCO_GRANT_LIMIT_EXCEPTION(VARCHAR, VARCHAR, NUMBER, VARCHAR, VARCHAR, NUMBER) TO ROLE COCO_EXCEPTION_UI;
-GRANT USAGE ON PROCEDURE AI_COST_MGMT.PUBLIC.COCO_REVOKE_LIMIT_EXCEPTION(VARCHAR, VARCHAR) TO ROLE COCO_EXCEPTION_UI;
-GRANT SELECT ON VIEW AI_COST_MGMT.PUBLIC.COCO_LIMIT_EXCEPTIONS_ACTIVE TO ROLE COCO_EXCEPTION_UI;
-GRANT USAGE ON PROCEDURE AI_COST_MGMT.PUBLIC.AI_GRANT_QUOTA_EXCEPTION(VARCHAR, VARCHAR, VARCHAR, NUMBER) TO ROLE COCO_EXCEPTION_UI;
-GRANT USAGE ON PROCEDURE AI_COST_MGMT.PUBLIC.AI_REVOKE_QUOTA_EXCEPTION(VARCHAR, VARCHAR) TO ROLE COCO_EXCEPTION_UI;
-GRANT SELECT ON VIEW AI_COST_MGMT.PUBLIC.AI_QUOTA_EXCEPTIONS_ACTIVE TO ROLE COCO_EXCEPTION_UI;
+GRANT USAGE ON DATABASE DB_ADMIN TO ROLE COCO_EXCEPTION_UI;
+GRANT USAGE ON SCHEMA DB_ADMIN.CORTEX_CODE TO ROLE COCO_EXCEPTION_UI;
+GRANT USAGE ON PROCEDURE DB_ADMIN.CORTEX_CODE.COCO_GRANT_LIMIT_EXCEPTION(VARCHAR, VARCHAR, NUMBER, VARCHAR, VARCHAR, NUMBER) TO ROLE COCO_EXCEPTION_UI;
+GRANT USAGE ON PROCEDURE DB_ADMIN.CORTEX_CODE.COCO_REVOKE_LIMIT_EXCEPTION(VARCHAR, VARCHAR) TO ROLE COCO_EXCEPTION_UI;
+GRANT SELECT ON VIEW DB_ADMIN.CORTEX_CODE.COCO_LIMIT_EXCEPTIONS_ACTIVE TO ROLE COCO_EXCEPTION_UI;
+GRANT USAGE ON PROCEDURE DB_ADMIN.CORTEX_CODE.AI_GRANT_QUOTA_EXCEPTION(VARCHAR, VARCHAR, VARCHAR, NUMBER) TO ROLE COCO_EXCEPTION_UI;
+GRANT USAGE ON PROCEDURE DB_ADMIN.CORTEX_CODE.AI_REVOKE_QUOTA_EXCEPTION(VARCHAR, VARCHAR) TO ROLE COCO_EXCEPTION_UI;
+GRANT SELECT ON VIEW DB_ADMIN.CORTEX_CODE.AI_QUOTA_EXCEPTIONS_ACTIVE TO ROLE COCO_EXCEPTION_UI;
 
-GRANT USAGE  ON SCHEMA AI_COST_MGMT.DASHBOARD TO ROLE <APP_OWNER_ROLE>;
-GRANT SELECT ON ALL TABLES IN SCHEMA AI_COST_MGMT.DASHBOARD TO ROLE <APP_OWNER_ROLE>;
+GRANT USAGE ON DATABASE DB_ADMIN TO ROLE <APP_OWNER_ROLE>;
+GRANT USAGE ON SCHEMA DB_ADMIN.CORTEX_CODE TO ROLE <APP_OWNER_ROLE>;
+GRANT SELECT ON TABLE DB_ADMIN.CORTEX_CODE.AI_DASH_USAGE_DAILY TO ROLE <APP_OWNER_ROLE>;
+GRANT SELECT ON TABLE DB_ADMIN.CORTEX_CODE.AI_DASH_USER_STATUS TO ROLE <APP_OWNER_ROLE>;
+GRANT SELECT ON TABLE DB_ADMIN.CORTEX_CODE.AI_DASH_COCO_24H TO ROLE <APP_OWNER_ROLE>;
 ```
 
 Grants made by hand on a view or procedure are lost if Terraform ever replaces that object (for example after a body change that forces re-creation). Check the plan for replacements of the two `..._ACTIVE` views and the four UI procedures, and re-run section 3 if they are replaced.
 
-Bringing the prod objects under management. `AI_COST_MGMT`, `AI_ROLE_BUDGETS`, `AI_ENFORCEMENT_LOG`, the two procedures and tasks, and the exception objects already exist in prod. Before the first apply there:
+Bringing existing objects under management. In an account that already has some of these objects, before the first apply there:
 
-1. **Check the table definitions.** Compare `DESC TABLE` for `AI_ROLE_BUDGETS` and `AI_ENFORCEMENT_LOG` with the columns in the unit (marked `CHECK`). The column types, and the name of the log's timestamp column (assumed `LOGGED_AT`), were not available here. If the name differs, change it in the unit and in `sql/refresh_ai_usage_dashboard.sql.tftpl` (3 places).
-2. **Check the task names and schedules** (marked `CHECK`) against `SHOW TASKS IN SCHEMA AI_COST_MGMT.PUBLIC;`.
-3. **Import**, then plan. The ID formats below follow the provider's identifiers guide but haven't been verified against 2.22 (as with users and grants above): try one, and adjust if it's rejected.
+1. **Check the table definitions.** Compare `DESC TABLE` for `AI_ROLE_BUDGETS` and `AI_ENFORCEMENT_LOG` with the columns in the unit (marked `CHECK`), including the name of the log's timestamp column (assumed `LOGGED_AT`). If the name differs, change it in the unit and in `sql/refresh_ai_usage_dashboard.sql.tftpl` (3 places).
+2. **Check the task names and schedules** (marked `CHECK`) against `SHOW TASKS IN SCHEMA DB_ADMIN.CORTEX_CODE;`.
+3. **Import**, then plan. The ID formats below follow the provider's identifiers guide but haven't been verified against 2.22: try one, and adjust if it's rejected.
    ```
    # databases unit
-   terragrunt import 'snowflake_database.managed_dbs["ai_cost_mgmt"]' 'AI_COST_MGMT'
+   terragrunt import 'snowflake_database.managed_dbs["DB_ADMIN"]' 'DB_ADMIN'
    # ai_cost_mgmt unit (one per object; procedures include their argument types)
-   terragrunt import 'snowflake_table.managed_tables["AI_COST_MGMT.PUBLIC.AI_ROLE_BUDGETS"]' '"AI_COST_MGMT"."PUBLIC"."AI_ROLE_BUDGETS"'
-   terragrunt import 'snowflake_procedure_sql.managed_procedures["AI_COST_MGMT.PUBLIC.ENFORCE_CORTEX_AI_LIMITS"]' '"AI_COST_MGMT"."PUBLIC"."ENFORCE_CORTEX_AI_LIMITS"()'
-   terragrunt import 'snowflake_task.managed_tasks["AI_COST_MGMT.PUBLIC.ENFORCE_CORTEX_AI_LIMITS_TASK"]' '"AI_COST_MGMT"."PUBLIC"."ENFORCE_CORTEX_AI_LIMITS_TASK"'
+   terragrunt import 'snowflake_table.managed_tables["DB_ADMIN.CORTEX_CODE.AI_ROLE_BUDGETS"]' '"DB_ADMIN"."CORTEX_CODE"."AI_ROLE_BUDGETS"'
+   terragrunt import 'snowflake_procedure_sql.managed_procedures["DB_ADMIN.CORTEX_CODE.ENFORCE_CORTEX_AI_LIMITS"]' '"DB_ADMIN"."CORTEX_CODE"."ENFORCE_CORTEX_AI_LIMITS"()'
+   terragrunt import 'snowflake_task.managed_tasks["DB_ADMIN.CORTEX_CODE.ENFORCE_CORTEX_AI_LIMITS_TASK"]' '"DB_ADMIN"."CORTEX_CODE"."ENFORCE_CORTEX_AI_LIMITS_TASK"'
    ```
-4. **Plan and run the plan guard.** The procedure bodies were reformatted (the `''` became `'`), so expect the procedures to show an update the first time. They shouldn't be replaced: if the plan shows a replacement, stop and check before applying.
-5. **Monthly-quota exception objects are new**: nothing to import, the first apply creates them. They need hand grant 1 (ownership of both tier roles) before the first Accept.
-6. **The procedures' owner changes** if they were created by another role. Snowflake procedures run as their owner (or caller), so confirm `AI_COST_ADMIN` holds the hand grants above before the first enforcement run.
+4. **Plan and run the plan guard.** Expect procedures to show an update the first time if their bodies were formatted differently. They shouldn't be replaced: if the plan shows a replacement, stop and check before applying.
+5. **The procedures' owner changes** if they were created by another role. Snowflake procedures run as their owner (or caller), so confirm `AI_COST_ADMIN` holds the hand grants above before the first enforcement run.
 
-Known issues in the prod enforcement procedure, kept as-is here so the unit matches prod (the reset's own fixes are listed under "Reset versions" above; it no longer matches prod) (fixes are drafted in `hourly_revoke_v2.sql` and `reset_ai_v2.sql`, not applied):
+Known issues in the enforcement procedure (not fixed yet):
 
 - `GRANTS_TO_USERS` lags up to about two hours, so a user revoked at 10:00 can be revoked and logged again at 11:00.
 - One failed `REVOKE` stops the loop for every user after it.

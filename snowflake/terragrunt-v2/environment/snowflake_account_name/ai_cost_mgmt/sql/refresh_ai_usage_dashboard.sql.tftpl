@@ -1,10 +1,10 @@
 -- Procedure body for REFRESH_AI_USAGE_DASHBOARD (rendered by templatefile()).
--- RETENTION VERSION, from scripts/ai_usage_dashboard_refresh_retention.sql.
+-- Rebuilds the three dashboard tables; read-only on enforcement.
 -- AI_DASH_USAGE_DAILY keeps $${dash_keep_months} months (including the current
 -- one); 2 behaves like the standard two-month version. The procedure takes
 -- P_BACKFILL (default FALSE): call it once with TRUE after the first apply to
--- load the older months. Dashboard tables live in $${dash_schema} (TRANSIENT
--- schema); the enforcement log and budgets in $${ai_schema}; the CoCo exceptions
+-- load the older months. Dashboard tables live in $${dash_schema}
+-- (Time Travel off); the enforcement log and budgets in $${ai_schema}; the CoCo exceptions
 -- view in $${exceptions_schema}.
 DECLARE
     keep_months    INTEGER DEFAULT ${dash_keep_months};      -- RETENTION: months kept in AI_DASH_USAGE_DAILY, incl. this one
