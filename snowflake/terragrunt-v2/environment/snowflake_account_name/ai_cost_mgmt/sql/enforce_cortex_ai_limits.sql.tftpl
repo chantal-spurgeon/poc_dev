@@ -1,7 +1,7 @@
 -- Procedure body for ENFORCE_CORTEX_AI_LIMITS (rendered by templatefile()).
 -- Hourly: revokes a tier role from each user whose AI credits this month passed
 -- that role's budget in AI_ROLE_BUDGETS, and logs it in AI_ENFORCEMENT_LOG.
--- No '' escaping: the provider adds the $$ quoting itself. Known issues are
+-- No '' escaping: the provider adds the dollar-quoting itself. Known issues are
 -- listed in the README (AI cost management unit).
 BEGIN
     LET result VARCHAR DEFAULT 'Enforcement complete';
