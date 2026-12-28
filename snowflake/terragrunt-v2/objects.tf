@@ -122,7 +122,9 @@ resource "snowflake_task" "managed_tasks" {
   schema   = split(".", each.key)[1]
   name     = split(".", each.key)[2]
 
-  sql_statement = each.value.statement
+  # Snowflake stores a task's SQL without its trailing semicolon; strip it here
+  # too, or every plan shows a change (CALL ...(); vs CALL ...()).
+  sql_statement = trimsuffix(trimspace(each.value.statement), ";")
   started       = each.value.started
   comment       = each.value.comment
 

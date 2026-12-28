@@ -1,51 +1,50 @@
 # environment/snowflake_account_name/warehouses/terragrunt.hcl
 
-# Inherit the global backend, account settings, and Snowflake providers
 include "root" {
-  path   = find_in_parent_folders("root.hcl")
+  path = find_in_parent_folders("root.hcl")
 }
 
-# Point to your monolithic terraform source directory
 terraform {
   source = "${get_repo_root()}//snowflake/terragrunt-v2"
 }
 
-# Inject your warehouses configuration directly into the inputs block
+# Names say the size. All start suspended and suspend after a short idle time
+# (Snowflake bills a 60-second minimum each time a warehouse resumes).
 inputs = {
   warehouses = {
-    "producer8_wh" = {
+    "WH_XS" = {
       warehouse_size      = "XSMALL"
-      auto_suspend        = 60 # Snowflake bills a 60-second minimum each time a warehouse resumes
-      auto_resume         = true
-      initially_suspended = true
-      comment             = "3RACHA Warehouse"
       warehouse_type      = "STANDARD"
-      min_cluster_count   = 1
-      max_cluster_count   = 1
-    }
-
-    "reporting8_wh" = {
-      warehouse_size      = "SMALL"
-      auto_suspend        = 120
-      auto_resume         = true
-      initially_suspended = true
-      comment             = "Auto-scaling cluster serving corporate dashboards and spikes"
-      warehouse_type      = "STANDARD"
-      min_cluster_count   = 1
-      max_cluster_count   = 5
-      scaling_policy      = "STANDARD"
-    }
-
-    "snowpark8_wh" = {
-      warehouse_size      = "LARGE"
       auto_suspend        = 60
       auto_resume         = true
       initially_suspended = true
-      comment             = "Snowpark-optimized engine allocating 16x more RAM per node"
+      min_cluster_count   = 1
+      max_cluster_count   = 1
+      comment             = "Extra-small: default warehouse for ad hoc queries and light ELT"
+    }
+
+    "WH_SM" = {
+      warehouse_size      = "SMALL"
+      warehouse_type      = "STANDARD"
+      auto_suspend        = 120
+      auto_resume         = true
+      initially_suspended = true
+      min_cluster_count   = 1
+      max_cluster_count   = 5
+      scaling_policy      = "STANDARD"
+      comment             = "Small, multi-cluster: dashboards and reporting concurrency"
+    }
+
+    "WH_LARGE" = {
+      warehouse_size      = "LARGE"
       warehouse_type      = "SNOWPARK-OPTIMIZED"
+      auto_suspend        = 60
+      auto_resume         = true
+      initially_suspended = true
       min_cluster_count   = 1
       max_cluster_count   = 2
       scaling_policy      = "ECONOMY"
+      comment             = "Large, Snowpark-optimized (16x memory per node): Snowpark and ML workloads"
     }
   }
 }

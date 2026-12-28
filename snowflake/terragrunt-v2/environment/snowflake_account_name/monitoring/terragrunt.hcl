@@ -5,7 +5,7 @@
 # get the same monitoring there; only the locals below normally change.
 #
 # Needs, from the other units:
-#   databases  ADMIN_DB with a FINOPS schema
+#   databases  DB_ADMIN with a MONITORS schema
 #   rbac       the MONITOR_ADMIN role: CREATE TABLE/VIEW/PROCEDURE/TASK on that
 #              schema, EXECUTE TASK, EXECUTE MANAGED TASK, IMPORTED PRIVILEGES on
 #              SNOWFLAKE, the SNOWFLAKE.EVENTS_VIEWER application role, MONITOR and
@@ -26,7 +26,7 @@ dependencies {
 
 locals {
   # Where the monitoring objects live. Everything below is written against this.
-  schema = "ADMIN_DB.FINOPS"
+  schema = "DB_ADMIN.MONITORS"
 
   # null = serverless tasks (no warehouse to keep). Set a warehouse name to run
   # the tasks on it instead (then add USAGE on it to MONITOR_ADMIN in rbac).

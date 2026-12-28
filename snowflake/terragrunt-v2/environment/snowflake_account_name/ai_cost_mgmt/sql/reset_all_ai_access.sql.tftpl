@@ -1,19 +1,17 @@
 -- Procedure body for RESET_ALL_AI_ACCESS (rendered by templatefile()).
--- VERSION 1: current configuration (reset_scope = "dna"). Only members of DNA
--- roles get a tier role back: DNA_DATA_SCIENTISTS -> AI_DATA_SCIENCE, other
--- DNA roles -> AI_EXPLORER, plus the manual assignments.
+-- VERSION 1 (reset_scope = "roles"). Only members of the eligible roles
+-- ($${eligible_role_pattern}, except $${eligible_role_exclude}) get a tier role
+-- back: members of $${master_source_role} -> $${quota_exception_role}, the rest
+-- -> $${quota_base_role}, plus the manual assignments.
 --
--- Based on the prod procedure (scripts/reset_ai.sql, removed from scripts/ in
--- the Nov 5 cleanup), with these changes (README, AI cost management unit):
+-- Rules (README, AI cost management unit):
 --   1. A tier role held only through an active monthly-quota exception
 --      (AI_QUOTA_EXCEPTION_LOG) does not count as having an AI role, so a user
---      whose AI_EXPLORER was revoked still gets it back on the 1st.
---   2. 'SVC_%' and 'E_%' became STARTSWITH: in LIKE, _ matches any character,
---      so 'E_%' excluded every user whose name starts with E.
---   3. One role per user: a user in DNA_DATA_SCIENTISTS and another DNA role
---      gets AI_DATA_SCIENCE only (before, both). Manually assigned users get
---      only their manual role.
---   4. One failed GRANT no longer stops the loop; failures are counted and
+--      whose base role was revoked still gets it back on the 1st.
+--   2. Service accounts are skipped with STARTSWITH(name, 'SVC_') / 'E_', not
+--      LIKE: in LIKE, _ matches any character.
+--   3. One role per user; manually assigned users get only their manual role.
+--   4. One failed GRANT does not stop the loop; failures are counted and
 --      named in the return value (see TASK_HISTORY).
 -- Needs $${exceptions_schema}.AI_QUOTA_EXCEPTION_LOG to exist.
 BEGIN
@@ -39,20 +37,20 @@ BEGIN
 %{ endif ~}
         ),
 
-        -- Get list of DnA roles
-        dna_members AS (
+        -- The eligible roles
+        eligible_roles AS (
             SELECT NAME AS ROLE
             FROM SNOWFLAKE.ACCOUNT_USAGE.ROLES
             WHERE DELETED_ON IS NULL
-                AND NAME LIKE '${dna_role_pattern}'
-                AND NAME NOT LIKE '${dna_role_exclude}'
+                AND NAME LIKE '${eligible_role_pattern}'
+                AND NAME NOT LIKE '${eligible_role_exclude}'
         ),
 
-        -- Members of DnA roles who should have an AI role
+        -- Members of the eligible roles who should have an AI role
         role_members AS (
-            SELECT g.GRANTEE_NAME AS USER_NAME, g.ROLE AS DNA_ROLE
+            SELECT g.GRANTEE_NAME AS USER_NAME, g.ROLE AS SOURCE_ROLE
             FROM SNOWFLAKE.ACCOUNT_USAGE.GRANTS_TO_USERS g
-            JOIN dna_members d ON g.ROLE = d.ROLE
+            JOIN eligible_roles d ON g.ROLE = d.ROLE
             WHERE g.DELETED_ON IS NULL
                 AND g.GRANTEE_NAME LIKE '%${user_domain}'
                 AND NOT STARTSWITH(g.GRANTEE_NAME, 'SVC_')
@@ -74,11 +72,11 @@ BEGIN
                        AND e.STATUS       = 'ACTIVE')
         ),
 
-        -- DnA members without a tier role, one role each:
-        -- DNA_DATA_SCIENTISTS -> AI_DATA_SCIENCE, any other DNA role -> AI_EXPLORER
+        -- Eligible users without a tier role, one role each:
+        -- $${master_source_role} -> $${quota_exception_role}, anyone else -> $${quota_base_role}
         members_without_an_ai_role AS (
             SELECT rm.USER_NAME,
-                   IFF(MAX(IFF(rm.DNA_ROLE = '${data_science_source_role}', 1, 0)) = 1,
+                   IFF(MAX(IFF(rm.SOURCE_ROLE = '${master_source_role}', 1, 0)) = 1,
                        '${quota_exception_role}', '${quota_base_role}') AS TIER_ROLE
             FROM role_members rm
             LEFT JOIN members_with_an_ai_role mw ON rm.USER_NAME = mw.USER_NAME

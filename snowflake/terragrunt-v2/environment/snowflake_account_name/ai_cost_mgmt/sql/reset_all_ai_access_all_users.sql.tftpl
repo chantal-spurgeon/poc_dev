@@ -1,18 +1,18 @@
 -- Procedure body for RESET_ALL_AI_ACCESS (rendered by templatefile()).
 -- VERSION 2: after the rollout (reset_scope = "all_users"). Every eligible
--- user without a tier role gets one: AI_EXPLORER, or AI_DATA_SCIENCE for
--- members of DNA_DATA_SCIENTISTS, plus the manual assignments. Monthly-quota
--- exceptions grant AI_DATA_SCIENCE on top of that.
+-- user without a tier role gets one: $${quota_base_role}, or
+-- $${quota_exception_role} for members of $${master_source_role}, plus the manual
+-- assignments. Monthly-quota exceptions grant $${quota_exception_role} on top.
 --
 -- The same query does the one-time rollout: deploy this version and run
 -- CALL ...RESET_ALL_AI_ACCESS(); once by hand (README). Run the preview query
 -- first to see who will get which role.
 --
--- AI_DATA_SCIENCE as a permanent role: kept for DNA_DATA_SCIENTISTS and the
--- manual assignments, as today. To make it exception-only, empty
--- manual_assignments and remove the dna_data_scientists join below.
+-- $${quota_exception_role} as a permanent role: kept for $${master_source_role}
+-- and the manual assignments. To make it exception-only, empty
+-- manual_assignments and remove the master_members join below.
 --
--- Same fixes as version 1 (exception filter, STARTSWITH, one role per user,
+-- Same rules as version 1 (exception filter, STARTSWITH, one role per user,
 -- per-user error handling). Needs $${exceptions_schema}.AI_QUOTA_EXCEPTION_LOG.
 BEGIN
     LET n_ok NUMBER DEFAULT 0;
@@ -37,16 +37,16 @@ BEGIN
 %{ endif ~}
         ),
 
-        -- Members of DNA_DATA_SCIENTISTS get AI_DATA_SCIENCE as their normal role
-        dna_data_scientists AS (
+        -- Members of $${master_source_role} get $${quota_exception_role} as their normal role
+        master_members AS (
             SELECT DISTINCT GRANTEE_NAME AS USER_NAME
             FROM SNOWFLAKE.ACCOUNT_USAGE.GRANTS_TO_USERS
-            WHERE ROLE = '${data_science_source_role}'
+            WHERE ROLE = '${master_source_role}'
                 AND DELETED_ON IS NULL
         ),
 
-        -- Everyone who should have an AI role: active, enabled people in the
-        -- CHOP.EDU domain, not service or E_ accounts.
+        -- Everyone who should have an AI role: active, enabled people whose
+        -- name ends in $${user_domain}, not service or E_ accounts.
         eligible_users AS (
             SELECT NAME AS USER_NAME
             FROM SNOWFLAKE.ACCOUNT_USAGE.USERS
@@ -76,7 +76,7 @@ BEGIN
         SELECT eu.USER_NAME,
                IFF(ds.USER_NAME IS NOT NULL, '${quota_exception_role}', '${quota_base_role}') AS TIER_ROLE
         FROM eligible_users eu
-        LEFT JOIN dna_data_scientists ds ON eu.USER_NAME = ds.USER_NAME
+        LEFT JOIN master_members ds ON eu.USER_NAME = ds.USER_NAME
         WHERE NOT EXISTS (SELECT 1 FROM members_with_an_ai_role mw WHERE mw.USER_NAME = eu.USER_NAME)
             AND eu.USER_NAME NOT IN (SELECT USER_NAME FROM manual_assignments)
 

@@ -1,7 +1,7 @@
 # environment/snowflake_account_name/databases/terragrunt.hcl
 
 include "root" {
-  path   = find_in_parent_folders("root.hcl")
+  path = find_in_parent_folders("root.hcl")
 }
 
 terraform {
@@ -10,58 +10,50 @@ terraform {
 
 inputs = {
   databases = {
-    "db_stray_kids8" = {
-      comment                  = "Production chaos."
+
+    # Main data database. STAGING is transient (landing and transformation, no
+    # Fail-safe); PROD holds curated tables and uses managed access, so only the
+    # schema owner and MANAGE GRANTS can grant on its objects.
+    "DB_DATA" = {
+      comment                  = "Main data database"
       data_retention_time_days = 1
-      is_transient            = true
 
       schemas = {
-        "chans_laptop" = {
-          comment        = "The area we all want to see but never will"
+        "STAGING" = {
+          comment        = "Landing and transformation area"
           is_transient   = true
           managed_access = false
-        },
-        "comebacks" = {
-          comment        = "The final product we love"
-          is_transient   = true
+        }
+        "PROD" = {
+          comment        = "Curated, production-ready data"
           managed_access = true
         }
       }
-    },
+    }
 
-    # Home of the standard monitoring objects (the monitoring unit fills it).
-    "admin_db" = {
-      comment = "Admin and FinOps objects"
+    # Admin objects: monitoring, alerts and AI cost management.
+    #   MONITORS     filled by the monitoring unit
+    #   CORTEX_CODE  filled by the ai_cost_mgmt unit (AI budgets, enforcement,
+    #                CoCo and monthly-quota exceptions, the AI usage dashboard)
+    "DB_ADMIN" = {
+      comment = "Admin objects: monitoring, alerts and AI cost management"
       schemas = {
-        "finops" = {
+        "MONITORS" = {
           comment = "Monitoring tables, views, procedures and tasks"
         }
-      }
-    }
-
-    # Home of the AI cost management objects (the ai_cost_mgmt unit fills it).
-    # PUBLIC (created with the database) holds budgets, the enforcement log,
-    # procedures and tasks. DASHBOARD is TRANSIENT, so the dashboard tables in it
-    # are transient too (the table resource has no transient setting).
-    # Already exists in prod: import it there instead of creating it (README).
-    "ai_cost_mgmt" = {
-      comment = "AI budgets, enforcement, CoCo limit exceptions and the AI usage dashboard backend"
-      schemas = {
-        "dashboard" = {
-          comment      = "AI usage dashboard tables, rebuilt hourly (transient: no Fail-safe)"
-          is_transient = true
+        "CORTEX_CODE" = {
+          comment = "AI budgets, enforcement, limit exceptions and the AI usage dashboard backend"
         }
       }
     }
 
-#    "db_stray_kids_replica" = {
-#      comment                  = "Disaster Recovery Archive."
-#      data_retention_time_days = 1
-#      is_transient            = true
-#      is_replica              = true
-#      primary_database_path    = "MY_ORG_NAME.PRIMARY_PROD_ACCOUNT.DATABASE"
-#      schemas                  = {}
-#    },
+    # Example read-only replica of a database in another account.
+    # "DB_DATA_REPLICA" = {
+    #   comment                  = "Disaster recovery replica of DB_DATA"
+    #   data_retention_time_days = 1
+    #   is_replica               = true
+    #   primary_database_path    = "MY_ORG.PRIMARY_ACCOUNT.DB_DATA"
+    #   schemas                  = {}
+    # }
   }
-
 }

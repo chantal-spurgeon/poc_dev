@@ -2,29 +2,28 @@
 #
 # AI cost management: monthly AI budgets per tier role (hourly revoke, monthly
 # reset), CoCo daily-limit exceptions, monthly-quota exceptions (temporary
-# AI_DATA_SCIENCE grant), and the backend of the self-service AI usage dashboard. Same pattern as the monitoring unit: tables, views,
-# procedures and tasks, with the SQL in sql/*.sql.tftpl.
+# AI_MASTER grant), and the backend of the self-service AI usage dashboard. Same
+# pattern as the monitoring unit: tables, views, procedures and tasks, with the
+# SQL in sql/*.sql.tftpl.
 #
 # Needs, from the other units:
-#   databases  AI_COST_MGMT with a TRANSIENT DASHBOARD schema (PUBLIC exists by
-#              default)
-#   rbac       the AI_COST_ADMIN role (this unit signs in as it, see account.hcl)
-#
-#   rbac       also creates AI_EXPLORER, AI_DATA_SCIENCE (owned by AI_COST_ADMIN)
-#              and COCO_EXCEPTION_UI when create_ai_cost_roles = true
+#   databases  DB_ADMIN with a CORTEX_CODE schema
+#   rbac       the AI_COST_ADMIN role (this unit signs in as it, see account.hcl),
+#              and AI_JUNIOR, AI_MASTER (owned by AI_COST_ADMIN) and
+#              COCO_EXCEPTION_UI when create_ai_cost_roles = true
 #
 # Needs, granted BY HAND (not managed here, see README "AI cost management unit"):
-#   - when rbac does not create them (prod): AI_COST_ADMIN must own the tier roles
-#     AI_EXPLORER and AI_DATA_SCIENCE, so the enforcement and reset procedures can
+#   - when rbac does not create them: AI_COST_ADMIN must own the tier roles
+#     AI_JUNIOR and AI_MASTER, so the enforcement and reset procedures can
 #     revoke and grant them
 #   - AI_COST_ADMIN must be able to ALTER USER ... SET/UNSET the three CoCo
 #     daily-limit parameters, for the exception procedures
 #   - the exception UI role's USAGE on four procedures and SELECT on two views
 #   - the Streamlit app owner's SELECT on the three dashboard tables
 #
-# EXISTING PROD OBJECTS. AI_COST_MGMT, AI_ROLE_BUDGETS, AI_ENFORCEMENT_LOG and
-# the CoCo exception objects already exist in prod. Import them before the first
-# apply there (README), or Terraform will try to create them and fail.
+# EXISTING OBJECTS. To bring an account that already has these objects under
+# management, import them before the first apply there (README), or Terraform
+# will try to create them and fail.
 
 include "root" {
   path = find_in_parent_folders("root.hcl")
@@ -39,44 +38,44 @@ dependencies {
 }
 
 locals {
-  # Where the objects live. Everything below is written against these.
-  ai_schema   = "AI_COST_MGMT.PUBLIC"    # budgets, enforcement log, enforcement/reset/refresh procedures
-  dash_schema = "AI_COST_MGMT.DASHBOARD" # TRANSIENT schema: the three dashboard tables (transient, no Fail-safe)
-
-  # CoCo exception objects. The original script used admin_db.util as a
-  # placeholder. Set this to where they are deployed in prod before importing.
-  exceptions_schema = "AI_COST_MGMT.PUBLIC"
+  # Where the objects live. Everything below is written against these. All three
+  # are DB_ADMIN.CORTEX_CODE; they stay separate settings so a group of objects
+  # can be moved to its own schema later (then add matching schema privileges
+  # for AI_COST_ADMIN in rbac).
+  ai_schema         = "DB_ADMIN.CORTEX_CODE" # budgets, enforcement log, enforcement/reset/refresh procedures
+  dash_schema       = "DB_ADMIN.CORTEX_CODE" # the three dashboard tables (Time Travel off, see below)
+  exceptions_schema = "DB_ADMIN.CORTEX_CODE" # CoCo and monthly-quota exception objects
 
   # Monthly-quota exceptions raise a user's budget by granting the higher tier
   # role for a while; the base role is what they go back to. Both must be in
   # AI_ROLE_BUDGETS and owned by AI_COST_ADMIN (README, hand grants).
-  quota_exception_role = "AI_DATA_SCIENCE"
-  quota_base_role      = "AI_EXPLORER"
+  quota_exception_role = "AI_MASTER"
+  quota_base_role      = "AI_JUNIOR"
 
   # The two tier roles above are also the only roles enforcement and the
   # dashboard check against AI_ROLE_BUDGETS; every procedure takes them from here.
 
   # Who the monthly reset gives a tier role back to (see reset_scope below).
-  # Prod values are in the comments; the ones set suit a test account.
-  user_domain              = ""                    # user names ending in this; "" = all users. Prod: "CHOP.EDU"
-  dna_role_pattern         = "%DNA%"               # "dna" scope: members of roles LIKE this get a tier role
-  dna_role_exclude         = "%NON_DNA%"           # ...except roles LIKE this
-  data_science_source_role = "DNA_DATA_SCIENTISTS" # its members get quota_exception_role instead of quota_base_role
+  user_domain           = ""                # user names ending in this, e.g. "EXAMPLE.COM"; "" = all users
+  eligible_role_pattern = "%DATA%"          # "roles" scope: members of roles LIKE this get a tier role
+  eligible_role_exclude = "%READ_ONLY%"     # ...except roles LIKE this
+  master_source_role    = "DATA_SCIENTISTS" # its members get quota_exception_role instead of quota_base_role
 
   # Users given a specific tier role whatever their other roles. People's names
   # stay out of git: list them in manual_assignments.json next to this file
   # (gitignored; copy manual_assignments.json.example). No file = nobody; a file
   # that isn't valid JSON stops the plan rather than quietly meaning nobody.
-  # Prod: create this file before the first apply there.
+  # In an account that already uses manual assignments, create this file
+  # before the first apply there.
   manual_assignments = fileexists("${get_terragrunt_dir()}/manual_assignments.json") ? jsondecode(file("${get_terragrunt_dir()}/manual_assignments.json")) : {}
 
   # Who the 1st-of-month reset gives a tier role back to.
-  #   "dna"       = current configuration: members of DNA roles only
+  #   "roles"     = members of the eligible roles only
   #                 (sql/reset_all_ai_access.sql.tftpl)
-  #   "all_users" = after the rollout: every eligible user gets AI_EXPLORER
+  #   "all_users" = after the rollout: every eligible user gets AI_JUNIOR
   #                 (sql/reset_all_ai_access_all_users.sql.tftpl). Switching
   #                 and calling the reset once by hand IS the rollout (README).
-  reset_scope = "dna"
+  reset_scope = "roles"
 
   # null = serverless tasks. Set a warehouse name to run the tasks on it instead
   # (then add USAGE on it to AI_COST_ADMIN in rbac).
@@ -90,13 +89,14 @@ locals {
   # the current month (the Activity tab can look back this far). 2 = the standard
   # version (previous + current month); 6 = the retention version. After the first
   # apply, or after raising it, load the older months once:
-  #   CALL AI_COST_MGMT.PUBLIC.REFRESH_AI_USAGE_DASHBOARD(TRUE);
+  #   CALL DB_ADMIN.CORTEX_CODE.REFRESH_AI_USAGE_DASHBOARD(TRUE);
   dash_keep_months = 6
 
   # ENFORCEMENT SWITCH. false = the enforcement and reset tasks are created
   # suspended. Revoking roles is not something a fresh deployment should start
   # doing on its own: run the procedures by hand, check AI_ENFORCEMENT_LOG, then
-  # set true and apply. In prod (after import) set this to match the tasks' state.
+  # set true and apply. In an account with existing tasks (after import), set
+  # this to match their state.
   enforcement_started = false
 
   sql_dir = "${get_terragrunt_dir()}/sql"
@@ -108,9 +108,9 @@ locals {
     quota_exception_role = local.quota_exception_role
     quota_base_role      = local.quota_base_role
     user_domain              = upper(local.user_domain)
-    dna_role_pattern         = upper(local.dna_role_pattern)
-    dna_role_exclude         = upper(local.dna_role_exclude)
-    data_science_source_role = upper(local.data_science_source_role)
+    eligible_role_pattern    = upper(local.eligible_role_pattern)
+    eligible_role_exclude    = upper(local.eligible_role_exclude)
+    master_source_role       = upper(local.master_source_role)
     manual_assignments       = local.manual_assignments
     coco_default_daily   = local.coco_default_daily
     dash_keep_months     = local.dash_keep_months
@@ -121,36 +121,36 @@ inputs = {
 
   # ---------------------------------------------------------------------------
   # Tables. Types are written the way Snowflake reports them so the first plan
-  # shows no difference. The two prod tables marked CHECK were not available to
-  # read: compare with DESC TABLE before importing and adjust.
+  # shows no difference. When importing existing tables, compare the columns
+  # marked CHECK with DESC TABLE first and adjust.
   # ---------------------------------------------------------------------------
   tables = {
 
-    # --- budgets and enforcement (prod) ---
+    # --- budgets and enforcement ---
 
     "${local.ai_schema}.AI_ROLE_BUDGETS" = {
       comment = "Monthly AI credit limit per tier role. Rows are data: insert them in SQL, not here."
       columns = [
-        { name = "ROLE_NAME", type = "VARCHAR(16777216)" },            # CHECK against prod
-        { name = "MONTHLY_CREDIT_LIMIT", type = "NUMBER(38,2)" },      # CHECK against prod
+        { name = "ROLE_NAME", type = "VARCHAR(16777216)" },            # CHECK when importing
+        { name = "MONTHLY_CREDIT_LIMIT", type = "NUMBER(38,2)" },      # CHECK when importing
       ]
     }
 
     "${local.ai_schema}.AI_ENFORCEMENT_LOG" = {
       comment = "One row per revoke (ENFORCE_CORTEX_AI_LIMITS) and per re-grant (RESET_ALL_AI_ACCESS)"
       columns = [
-        { name = "USER_NAME", type = "VARCHAR(16777216)" },            # CHECK against prod
+        { name = "USER_NAME", type = "VARCHAR(16777216)" },            # CHECK when importing
         { name = "TIER_ROLE", type = "VARCHAR(16777216)" },
         { name = "ACTION", type = "VARCHAR(16777216)", comment = "REVOKED or RESET" },
         { name = "CREDITS_USED", type = "NUMBER(38,6)" },
         { name = "CREDIT_LIMIT", type = "NUMBER(38,6)" },
         # The procedures don't insert this column; it fills from the default.
-        # The dashboard refresh reads it. CHECK the real name in prod.
+        # The dashboard refresh reads it. CHECK the real name when importing.
         { name = "LOGGED_AT", type = "TIMESTAMP_LTZ(9)", default_expression = "CURRENT_TIMESTAMP()" },
       ]
     }
 
-    # --- dashboard backend (transient schema; Time Travel off) ---
+    # --- dashboard backend (rebuilt hourly; Time Travel off) ---
 
     "${local.dash_schema}.AI_DASH_USAGE_DAILY" = {
       comment                  = "Dashboard: credits per user/day/service/detail, dash_keep_months of history"
@@ -194,7 +194,7 @@ inputs = {
       ]
     }
 
-    # --- CoCo daily-limit exceptions (prod) ---
+    # --- CoCo daily-limit exceptions ---
 
     "${local.exceptions_schema}.COCO_LIMIT_EXCEPTION_LOG" = {
       comment = "One row per user per approved CoCo limit exception (audit trail and source of truth)"
@@ -215,7 +215,7 @@ inputs = {
       ]
     }
 
-    # --- monthly-quota exceptions (new; not in prod yet, nothing to import) ---
+    # --- monthly-quota exceptions ---
 
     "${local.exceptions_schema}.AI_QUOTA_EXCEPTION_LOG" = {
       comment = "One row per approved monthly-quota exception (temporary higher tier role); audit trail and source of truth"
@@ -257,7 +257,7 @@ inputs = {
   # ---------------------------------------------------------------------------
   procedures = {
 
-    # --- budgets and enforcement (as in prod) ---
+    # --- budgets and enforcement ---
 
     "${local.ai_schema}.ENFORCE_CORTEX_AI_LIMITS" = {
       comment    = "Revokes the tier role from users over their monthly AI budget and logs it"
@@ -273,7 +273,7 @@ inputs = {
       body = trimspace(templatefile(
         # Unknown reset_scope values fail here instead of silently picking one
         {
-          dna       = "${local.sql_dir}/reset_all_ai_access.sql.tftpl"
+          roles     = "${local.sql_dir}/reset_all_ai_access.sql.tftpl"
           all_users = "${local.sql_dir}/reset_all_ai_access_all_users.sql.tftpl"
         }[local.reset_scope],
         local.sql_vars
@@ -383,7 +383,7 @@ inputs = {
   # ---------------------------------------------------------------------------
   tasks = {
 
-    # CHECK the prod task names and schedules before importing.
+    # When importing, CHECK the existing task names and schedules first.
     "${local.ai_schema}.ENFORCE_CORTEX_AI_LIMITS_TASK" = {
       comment   = "Hourly: revoke tier roles from users over their monthly AI budget"
       statement = "CALL ${local.ai_schema}.ENFORCE_CORTEX_AI_LIMITS();"

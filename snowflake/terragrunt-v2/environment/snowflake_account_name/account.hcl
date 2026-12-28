@@ -2,7 +2,7 @@
 
 locals {
   # Global static configurations
-  snowflake_account = "NXMEPIV-QGB61660"
+  snowflake_account = "PVDFKVY-KP11334"
   authenticator     = "SNOWFLAKE_JWT"
   user              = get_env("TF_VAR_snowflake_user", "")
 
