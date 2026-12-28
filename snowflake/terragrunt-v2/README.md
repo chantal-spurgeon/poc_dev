@@ -302,6 +302,39 @@ Known issues in the enforcement procedure (not fixed yet):
 - A user revoked late on the last day of the month can still look like a role holder when the reset runs, and is skipped for a whole month.
 - CoCo in Snowsight and Desktop is not counted toward the monthly budget (only the CLI is). The dashboard shows it as "not counted".
 
+****************
+
+**Integrations (Entra ID SSO and provisioning, email, external access, OAuth, Iceberg catalogs)**
+
+`integrations.tf` adds these integration types to the module. Each input defaults to `{}`, so nothing is created until a unit fills one in. `environment/snowflake_account_name/integrations/terragrunt.hcl` has a commented example of each; only the storage integrations are active.
+
+| Input | Resource | Use |
+| --- | --- | --- |
+| `saml2_integrations` | `snowflake_saml2_integration` | SSO, e.g. Microsoft Entra ID |
+| `scim_integrations` | `snowflake_scim_integration` | User and role provisioning from Entra ID / Okta |
+| `email_integrations` | `snowflake_email_notification_integration` (preview) | Email from alerts and tasks |
+| `network_rules`, `generic_secrets`, `external_access_integrations` | `snowflake_network_rule`, `snowflake_secret_with_generic_string`, `snowflake_external_access_integration` (preview) | Calling outside APIs from procedures, UDFs, notebooks and apps |
+| `external_oauth_integrations` | `snowflake_external_oauth_integration` | Accept tokens from your IdP (Power BI, custom apps) |
+| `oauth_custom_client_integrations` | `snowflake_oauth_integration_for_custom_clients` | Snowflake-issued OAuth tokens for an app you register |
+| `catalog_integrations`, `catalog_integration_secrets` | `snowflake_catalog_integration_iceberg_rest` | Iceberg tables in Open Catalog / Polaris, AWS Glue or another REST catalog |
+
+To turn one on: put in the real values, uncomment it, and uncomment whatever its "Needs" line names. Plan, then apply the integrations unit (it signs in as `ACCOUNTADMIN`, because creating integrations needs `CREATE INTEGRATION`).
+
+- **Secrets stay out of git.** API keys, OAuth client secrets and bearer tokens are read with `get_env("NAME")` in the unit and passed in the sensitive `generic_secrets` / `catalog_integration_secrets` inputs. `get_env` without a default stops the plan if the variable isn't set. The values still end up in Terraform state, which is one more reason to keep state in an encrypted bucket (`root.hcl`, remote state).
+- **String flags.** In the SAML2 and custom-client OAuth integrations, `enabled` and the other on/off settings are strings: `"true"` or `"false"`. Leave them out for Snowflake's default.
+- **Preview resources.** Email and external access integrations are preview resources in the provider; `root.hcl` already lists them in `preview_features_enabled`.
+
+Steps outside Terraform, per integration:
+
+1. **Entra ID SSO (SAML2).** Create a Snowflake enterprise application in Entra and copy its Login URL, Microsoft Entra Identifier and signing certificate (Base64, one line, no BEGIN/END lines) into the example. Each user's Snowflake `LOGIN_NAME` (or email) must match the name Entra sends. After apply, `DESC SECURITY INTEGRATION ENTRA_ID_SSO;` shows the Snowflake ACS and issuer URLs to enter in Entra.
+2. **Entra ID provisioning (SCIM).** Uncomment `AAD_PROVISIONER` and the `ACCOUNTADMIN` entry in rbac (apply rbac first), then the SCIM example. After apply, run `SELECT SYSTEM$GENERATE_SCIM_ACCESS_TOKEN('ENTRA_ID_PROVISIONING');` and paste the token into the Entra provisioning settings. If the account uses a network policy, Entra's IP ranges must be allowed for SCIM (`network_policy` on the integration). Users and roles created this way are owned by `AAD_PROVISIONER`, so keep them out of the users and rbac units.
+3. **Email.** Recipients must be verified email addresses of users in the account. Roles that send mail need `USAGE` on the integration: add it with `integration_privileges` in rbac (e.g. for `MONITOR_ADMIN`). Test with `CALL SYSTEM$SEND_EMAIL('EMAIL_ALERTS', 'you@example.com', 'Test', 'Hello');`.
+4. **External access.** Uncomment the `INTEGRATIONS` schema in the databases unit too. Roles that create the functions or procedures need `USAGE` on the integration and `READ` on the secret; the function then names them with `EXTERNAL_ACCESS_INTEGRATIONS = (EXAMPLE_API_ACCESS)` and `SECRETS = ('api_key' = DB_ADMIN.INTEGRATIONS.EXAMPLE_API_KEY)`.
+5. **OAuth.** External OAuth needs an Entra app registration for the Snowflake resource (its application ID URI is the audience, and its scopes name the Snowflake roles, e.g. `session:role:DATA_EDITOR`). For a custom client, read the client ID and secret after apply with `SELECT SYSTEM$SHOW_OAUTH_CLIENT_SECRETS('EXAMPLE_APP_OAUTH');` and hand them to the app's owner.
+6. **Iceberg catalog.** Open Catalog / Polaris needs a service connection (client ID and secret) in the catalog; AWS Glue needs an IAM role that trusts Snowflake (`DESC CATALOG INTEGRATION` shows the IAM user ARN and external ID to put in its trust policy). Then create Iceberg tables or a catalog-linked database that use the integration.
+
+Not tested: none of these could be created on the trial account (no identity provider, catalog or outside API). A plan confirms the code matches the provider's schema, since Terraform checks every resource block even when its input is empty; the first apply of each will be its real test.
+
 ## Protections against destroying objects and disturbing existing grants
 
 Three layers, from outermost to innermost.

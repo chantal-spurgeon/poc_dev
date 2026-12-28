@@ -42,7 +42,13 @@ provider "snowflake" {
   authenticator = "${local.authenticator}"
 
   experimental_features_enabled = ["PROVIDER_CONFIGURATION_ACCOUNT_FALLBACK"]
-  preview_features_enabled      = ["snowflake_storage_integration_resource", "snowflake_table_resource", "snowflake_procedure_sql_resource"]
+  preview_features_enabled      = [
+    "snowflake_storage_integration_resource",
+    "snowflake_table_resource",
+    "snowflake_procedure_sql_resource",
+    "snowflake_email_notification_integration_resource", # integrations.tf
+    "snowflake_external_access_integration_resource",    # integrations.tf
+  ]
 }
 EOF
 }

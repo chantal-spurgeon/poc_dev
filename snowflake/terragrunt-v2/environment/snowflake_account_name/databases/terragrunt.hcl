@@ -44,6 +44,11 @@ inputs = {
         "CORTEX_CODE" = {
           comment = "AI budgets, enforcement, limit exceptions and the AI usage dashboard backend"
         }
+        # Network rules and secrets for external access (integrations unit).
+        # Uncomment together with the external access example there.
+        # "INTEGRATIONS" = {
+        #   comment = "Network rules and secrets used by integrations"
+        # }
       }
     }
 
