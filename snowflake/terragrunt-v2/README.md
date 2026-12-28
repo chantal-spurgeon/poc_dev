@@ -1,5 +1,3 @@
-**This is terragrunt-v2.** It is a cleaned-up copy of `../terragrunt`, which is kept unchanged for reference. The units here point at this folder (`snowflake/terragrunt-v2`), not the original. Changes so far are listed in the "Terragrunt folder review" section of the pinned review doc: private key kept out of generated files, corrected state block, stray `terraform.tfvars` removed, `.gitignore` added.
-
 **Snowflake Terragrunt Deployment**
 
 **Make sure Terraform and Terragrunt are installed.** This folder contains `.terraform-version` (1.16.7) and `.terragrunt-version` (1.2.1); `tfenv` and `tgenv` pick those up automatically once the versions are installed. Check `tfenv list-remote` and `tgenv list-remote` for newer stable releases before changing them.
