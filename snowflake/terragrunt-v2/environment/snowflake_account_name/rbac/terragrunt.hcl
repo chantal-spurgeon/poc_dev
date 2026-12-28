@@ -144,6 +144,18 @@ inputs = {
       }
     }
 
+    # Microsoft Entra ID SCIM provisioning (integrations unit, scim_integrations).
+    # Owns the users and roles Entra creates. Uncomment both entries together
+    # with the SCIM example; ACCOUNTADMIN creates the integration, so it must
+    # hold the role.
+    # "AAD_PROVISIONER" = {
+    #   comment            = "Owner of users and roles provisioned by Microsoft Entra ID (SCIM)"
+    #   account_privileges = ["CREATE USER", "CREATE ROLE"]
+    # }
+    # "ACCOUNTADMIN" = {
+    #   granted_roles = ["AAD_PROVISIONER"]
+    # }
+
     # Read-only view of security metadata. SNOWFLAKE.SECURITY_VIEWER shows the
     # security views without the power to change anything (unlike inheriting
     # SECURITYADMIN).
